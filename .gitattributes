@@ -1,0 +1,8 @@
+# 仓库里一律用 LF，Windows 上也不会把脚本写成 CRLF
+* text=auto eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.swift text eol=lf
+*.json text eol=lf
+*.plist text eol=lf
+*.md text eol=lf
