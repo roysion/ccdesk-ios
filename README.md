@@ -1,0 +1,127 @@
+# CC Desk for iOS
+
+[cc-desk-tunnel](https://github.com/sun168567/cc-desk-tunnel) 的 iPhone 客户端。服务端仍然跑在你自己的 Linux 服务器上，
+Claude Code 也还在那里；这台手机只是一块能看、能批、能发消息的屏幕 —— 和项目里「手机上的浏览器」同一个角色，
+但用的是原生界面，并且把证书固定、断线重连、审批卡片这些事做在客户端里。
+
+- 目标系统：iOS 17 及以上（SwiftUI，无第三方依赖）
+- 对应服务端协议：`PROTOCOL_VERSION = 32`（服务端 0.3.25 一代）。协议版本运行时从服务端 `/health` 读取，
+  服务端升级到新协议后不需要改客户端，只要 `/health` 报出的数字是客户端认识的形状即可
+- 与桌面客户端共用的东西：同一个服务端、同一批会话、同一份历史
+
+## 目录
+
+```text
+Sources/CCDesk/
+  App/        入口与主界面骨架
+  Net/        地址解析、证书固定、HTTP 登录、WebSocket 收发
+  Wire/       JSON 取值、phrase 渲染、协议模型
+  Store/      连接状态、会话数据、命令
+  Model/      事件 → 条目 → 回合（移植自桌面端 transcript.ts / conversation()）
+  UI/         登录、会话列表、对话、审批卡、计划卡、提问、设置
+  Resources/  phrases.json（中文词条，由 tools/make-phrases.mjs 生成）
+tools/make-phrases.mjs   从 cc-desk-tunnel 仓库重新生成 phrases.json
+scripts/build-ipa.sh     Mac 上编译并打出未签名 ipa
+.github/workflows/build-ipa.yml   GitHub Actions 里出未签名 ipa
+project.yml              XcodeGen 工程描述
+```
+
+## 构建
+
+这个工程**需要 macOS 才能编译**（iOS 的 SDK 与链接器只有 Xcode 提供，Windows 上无法生成 ipa）。
+两条路，选一条：
+
+### A. GitHub Actions（Windows 用户走这条）
+
+1. 把 `ccdesk-ios` 这个目录推到一个 GitHub 仓库（公开或私有都行）。
+2. 仓库的 Actions 会跑 `Build unsigned IPA`。第一次需要点一下允许 workflow。
+3. 跑完在 Actions 页面下载产物 `CCDesk-unsigned-ipa`，里面是 `CCDesk-unsigned.ipa`（未签名）。
+
+### B. 自己的 Mac
+
+```bash
+brew install xcodegen
+bash scripts/build-ipa.sh          # 产出 out/CCDesk-unsigned.ipa
+```
+
+或者在 Xcode 里：`xcodegen generate` → 打开 `CCDesk.xcodeproj` → 选自己的开发者账号 → Run 到手机上。
+
+## 自己签名
+
+未签名的 ipa 装不进 iPhone，用你自己的 Apple ID 签：
+
+1. Windows 或 Mac 上装 [Sideloadly](https://sideloadly.io/)（或 AltStore / SideStore）。
+2. 把 `CCDesk-unsigned.ipa` 拖进去，填 Apple ID，开始。
+3. 手机上「设置 → 通用 → VPN 与设备管理」里信任这个开发者证书。
+
+免费 Apple ID 的限制是：**签名 7 天有效**，最多 3 个 App，需要每 7 天重新签一次（AltStore 可以自动续）。
+付费开发者账号（$99/年）签一次可用一年。
+
+如果 Sideloadly 报 bundle id 冲突，把 `project.yml` 里的 `PRODUCT_BUNDLE_IDENTIFIER`（默认 `com.ccdesk.remote`）
+改成你自己的，重新构建即可；Sideloadly 界面上也能直接改。
+
+## 第一次连接
+
+在登录页填三样东西：
+
+| 项 | 说明 |
+| --- | --- |
+| 连接方式 | 见下面两种 |
+| 服务器地址 | 形如 `https://desk.example.com:8787`。桌面客户端里显示的服务地址直接粘过来即可；如果你在「浏览器访问」里设过访问路径（比如 `desk`），写成 `https://域名:8787/desk` |
+| 服务凭据 | 安装服务端时打印的那串随机凭据。它等同于完全控制权，别外传 |
+
+两种连接方式：
+
+- **服务凭据直连**（默认，推荐）：直接连 `/ws`。不需要开启「浏览器访问」，也不吃浏览器登录的空闲超时。
+  代价是服务端会把这台手机记成一台设备（名字默认取手机名，可在设置里改），它不开执行通道，会话仍然在服务端或其他电脑上执行。
+- **浏览器访问**：先用凭据（和两步验证码）在 `{prefix}/api/login` 换成 Cookie，再连 `{prefix}/api/ws`。
+  需要先在桌面客户端「设置 → 浏览器访问」里开启。适合你已经在用浏览器工作台、想共用同一套登录策略的情况。
+
+**证书**：自签部署时，在「高级 → 证书指纹」里填安装汇总打印的 SHA-256 指纹（冒号可有可无）。
+留空则按系统信任链校验；如果第一次连不通，App 会把服务器当前的指纹摆出来让你核对后决定是否信任（只在你点「信任并记住」时才保存）。
+
+## 能做什么
+
+- 会话列表按「设备 → 项目」分组，显示运行中/等待审批/等待回答
+- 打开会话读历史（含向上翻页加载更早记录），流式看回复、思考摘要、工具调用与输出
+- 发消息；运行中追加消息；停止；上一轮被停下时「接着继续」
+- 审批：允许 / 拒绝 / 继续等（停倒计时）；Claude 的计划卡（选执行模式、改计划、退回继续规划）；提问卡（单选/多选/自己写）
+- 改审批模式 / 模型 / 推理强度，压缩上下文，重命名、免打扰、删除会话
+- 新建会话：在服务端容器里，或在某台在线电脑已有的项目里
+- 看 5 小时与每周额度、上下文占用、单轮用量
+
+## 做不到（因为手机不是执行端，也因为服务端的浏览器权限就是这样）
+
+- 终端（`terminal.open` 属于桌面/ccdt 的能力，浏览器连接会被断开）
+- 文件面板（走 SFTP，需要执行通道）
+- 分叉会话、移动项目、项目增删（`session.fork` / `project.*` 不在浏览器的命令白名单里；
+  服务凭据直连时这些命令其实能发，但本客户端没有做界面）
+- 定时任务、客户端升级、账号登录管理
+
+## 协议实现要点（给改代码的人）
+
+- 一帧一个 JSON 文本消息，入站上限 256 KiB；`auth`/`web.auth` 必须在 5 秒内发出
+- 服务端每 15 秒 ping 一次，两次没 pong 就断开（URLSession 自动回 pong）
+- `session.event` 是落库事件（带 `sequence`）；`session.fragment` 是流式片段（不落库、无 sequence）。
+  同一运行里任何一条落库事件到达，就丢掉当前片段缓冲区
+- 大历史会走 `session.history.part`：`data` 是消息数组 JSON 的**文本切片**，每收一块回一次
+  `session.history.next`，拼完再解析
+- `ready.sessions` 只是目录；真正的历史要 `session.subscribe`，回来的可能是 `session.snapshot`（replace/append）
+- `ready` 之后服务凭据直连还要发一帧 `device`（`id` 要稳定），否则 `message.send` 会得到 `device_unknown`
+- 浏览器连接的 `session.create` 必须带 `deviceId`（某台在线电脑），服务端会话用 `server.session.create`
+
+## 排错
+
+| 现象 | 多半是 |
+| --- | --- |
+| 登录被拒 `401` / 一直停在「正在建立通道」 | 浏览器访问没开；或者 `Origin` 与地址不一致（地址里别带默认端口 443，别用 IP 访问一个只认域名的部署） |
+| 提示证书不一致 | 服务端重装或换了证书，用设置里「服务器当前的指纹」更新 |
+| 连接后立刻断，日志码 4002 | 协议版本不一致：服务端太旧（本客户端按 v32），升级服务端 |
+| 发消息得到 `device_offline` / `execution_offline` | 会话所在的那台电脑不在线，或它的执行通道还没就绪 |
+| 审批按钮没出现 | 另一台设备已经答过了（`approval_answered`），或者运行已经结束 |
+| 历史只显示一部分 | 向上翻页；或服务端历史被压缩过（`native.compact`） |
+
+## 许可
+
+与上游一致，Apache License 2.0。这是第三方客户端，与 Anthropic 及 cc-desk-tunnel 作者无隶属关系；
+「Claude」「Claude Code」是 Anthropic 的商标。

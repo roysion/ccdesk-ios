@@ -1,0 +1,581 @@
+import Foundation
+import SwiftUI
+
+enum Phase: Equatable {
+    case idle
+    case connecting(String)
+    case ready
+    case failed(String)
+
+    var isReady: Bool { self == .ready }
+}
+
+struct HistoryState {
+    var firstSequence: Int = 0
+    var lastSequence: Int = 0
+    var hasEarlier: Bool = false
+    var loadingEarlier: Bool = false
+    var loaded: Bool = false
+}
+
+struct LiveFragment {
+    var payload: JSONValue
+    var runId: String
+    var at: String
+}
+
+struct TrustPrompt: Identifiable {
+    let id = UUID()
+    let fingerprint: String
+}
+
+/// 一条连接以及它带回的全部数据。
+@MainActor
+final class AppModel: ObservableObject {
+    let prefs = Prefs()
+    let net = Net()
+
+    @Published private(set) var phase: Phase = .idle
+    @Published var serverVersion = ""
+    @Published var adapter = ""
+    @Published var protocolVersion = 32
+    @Published var connectionId = ""
+    @Published var browser: BrowserInfo?
+    @Published var serverDeviceId = ""
+    @Published var sessions: [SessionInfo] = []
+    @Published var projects: [ProjectInfo] = []
+    @Published var devices: [DeviceInfo] = []
+    @Published var quota: QuotaInfo = .empty
+    @Published var notice: String?
+    @Published var trustPrompt: TrustPrompt?
+    @Published var selectedSessionId: String?
+    /// 连上过一次之后，断线也留在会话界面，用横幅提示重连。
+    @Published var everReady = false
+    /// 原生模型目录，来自 `native.capabilities`。
+    @Published var models: [ModelOption] = []
+    /// 上下文占用，来自 `native.metrics`。
+    @Published var contextPercent: Int?
+
+    var eventsBySession: [String: [SessionEvent]] = [:]
+    var liveBySession: [String: LiveFragment] = [:]
+    var historyBySession: [String: HistoryState] = [:]
+
+    var credential = ""
+    var totp = ""
+    var mode: ConnectionMode = .service
+    var endpoint: Endpoint?
+    var cookie = ""
+
+    private var historyChunks: [String: String] = [:]
+    private var pending: [String: (ok: ((Frame) -> Void)?, fail: ((Frame) -> Void)?)] = [:]
+    private var turnCache: [String: (key: String, turns: [Turn])] = [:]
+    private var reconnectAttempt = 0
+    private var reconnectTask: Task<Void, Never>?
+    private var keepAliveTask: Task<Void, Never>?
+    private var handshakeSent = false
+
+    init() {
+        net.onFrame = { [weak self] frame in self?.handle(frame) }
+        net.onOpened = { [weak self] in self?.socketOpened() }
+        net.onClosed = { [weak self] code, reason in self?.socketClosed(code: code, reason: reason) }
+        net.watchCertificate()
+    }
+
+    // MARK: - 会话数据
+
+    func events(_ sessionId: String) -> [SessionEvent] {
+        eventsBySession[sessionId] ?? []
+    }
+
+    /// 已落库事件，加上正在流式到达的那一段。
+    func shown(_ sessionId: String) -> [SessionEvent] {
+        var list = eventsBySession[sessionId] ?? []
+        if let live = liveBySession[sessionId] {
+            let sequence = (list.last?.sequence ?? 0) + 1
+            list.append(SessionEvent(sessionId: sessionId, runId: live.runId,
+                                     sequence: sequence, createdAt: live.at, payload: live.payload))
+        }
+        return list
+    }
+
+    func turns(_ sessionId: String) -> [Turn] {
+        let list = shown(sessionId)
+        let key = "\(list.count)-\(list.last?.sequence ?? 0)-\(list.last?.payload.text("text")?.count ?? 0)"
+        if let cached = turnCache[sessionId], cached.key == key { return cached.turns }
+        let built = Transcript.turns(list)
+        turnCache[sessionId] = (key, built)
+        return built
+    }
+
+    func history(_ sessionId: String) -> HistoryState {
+        historyBySession[sessionId] ?? HistoryState()
+    }
+
+    var activeSession: SessionInfo? {
+        guard let selected = selectedSessionId else { return nil }
+        return sessions.first { $0.id == selected }
+    }
+
+    /// 服务器最近一次握手用的证书指纹。
+    var lastObservedFingerprint: String? { net.lastObservedFingerprint }
+
+    func session(_ id: String) -> SessionInfo? { sessions.first { $0.id == id } }
+
+    func deviceName(_ id: String?) -> String {
+        guard let id else { return "" }
+        if id == serverDeviceId { return Phrases.key("common:device.server") }
+        return devices.first { $0.id == id }?.name ?? ""
+    }
+
+    func projectName(_ session: SessionInfo) -> String {
+        for project in projects where project.path == session.projectPath {
+            if project.device.id == session.device?.id { return project.displayName }
+        }
+        return (session.projectPath as NSString).lastPathComponent
+    }
+
+    /// 会话按「设备 → 项目」分组。
+    var groupedSessions: [(device: String, projects: [(name: String, sessions: [SessionInfo])])] {
+        var order: [String] = []
+        var buckets: [String: [String: [SessionInfo]]] = [:]
+        for session in sessions {
+            let device = session.device?.id ?? ""
+            let project = projectName(session)
+            if buckets[device] == nil {
+                buckets[device] = [:]
+                order.append(device)
+            }
+            buckets[device]?[project, default: []].append(session)
+        }
+        return order.map { device in
+            let projects = (buckets[device] ?? [:])
+                .map { (name: $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
+                .sorted { ($0.sessions.first?.updatedAt ?? "") > ($1.sessions.first?.updatedAt ?? "") }
+            return (device: deviceName(device), projects: projects)
+        }
+    }
+
+    var onlineDevices: [DeviceInfo] { devices.filter { !$0.isServer } }
+
+    // MARK: - 连接
+
+    func connect(mode: ConnectionMode, address: String, credential: String, totp: String) async {
+        disconnect(silently: true)
+        guard let endpoint = Endpoint(address) else {
+            phase = .failed(NetError.badAddress.localizedDescription)
+            return
+        }
+        self.endpoint = endpoint
+        self.mode = mode
+        self.credential = credential
+        self.totp = totp
+        net.delegate.pin = NetDelegate.normalize(prefs.value.fingerprint)
+        phase = .connecting("正在检查服务器")
+
+        do {
+            let health = try await net.preflight(endpoint)
+            protocolVersion = health.version
+            adapter = health.adapter
+            if mode == .web {
+                phase = .connecting("正在登录")
+                cookie = try await webCookie(endpoint)
+            }
+            phase = .connecting("正在建立通道")
+            try openSocket()
+        } catch {
+            phase = .failed(message(for: error))
+        }
+    }
+
+    private func openSocket() throws {
+        guard let endpoint else { throw NetError.badAddress }
+        var headers: [String: String] = [:]
+        if mode == .web {
+            headers["Origin"] = endpoint.originHeader
+            headers["Cookie"] = cookie
+        }
+        guard let url = mode == .web ? endpoint.webSocketURL : endpoint.serviceSocketURL else {
+            throw NetError.badAddress
+        }
+        handshakeSent = false
+        net.open(url, headers: headers)
+    }
+
+    private func webCookie(_ endpoint: Endpoint) async throws -> String {
+        if let saved = Prefs.cookie,
+           let state = await net.cookieState(endpoint, cookie: saved),
+           state.bool("authenticated") == true {
+            return saved
+        }
+        let fresh = try await net.login(endpoint, password: credential, code: totp)
+        Prefs.cookie = fresh
+        return fresh
+    }
+
+    func disconnect(silently: Bool = false) {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        keepAliveTask?.cancel()
+        keepAliveTask = nil
+        net.close()
+        if !silently {
+            phase = .idle
+            clearSessionData()
+        }
+    }
+
+    private func clearSessionData() {
+        eventsBySession.removeAll()
+        liveBySession.removeAll()
+        historyBySession.removeAll()
+        turnCache.removeAll()
+        historyChunks.removeAll()
+        sessions = []
+        projects = []
+        devices = []
+        quota = .empty
+        selectedSessionId = nil
+        everReady = false
+    }
+
+    private func socketOpened() {
+        guard !handshakeSent else { return }
+        handshakeSent = true
+        if mode == .web {
+            net.send(object: ["type": "web.auth", "protocolVersion": protocolVersion])
+        } else {
+            net.send(object: [
+                "type": "auth",
+                "protocolVersion": protocolVersion,
+                "token": credential,
+                "deviceName": prefs.value.deviceName,
+                "tunnel": false,
+            ])
+        }
+    }
+
+    private func socketClosed(code: Int, reason: String) {
+        guard phase != .idle else { return }
+        phase = .failed(describe(close: code, reason: reason))
+        if code == 4001 || code == 4002 { return }
+        scheduleReconnect()
+    }
+
+    private func describe(close code: Int, reason: String) -> String {
+        switch code {
+        case 4001:
+            return mode == .web
+                ? "浏览器访问的登录已失效，请重新登录。"
+                : "服务凭据不对，连接被拒绝。"
+        case 4002:
+            return "客户端与服务端协议版本不一致（服务端 \(serverVersion.isEmpty ? "未知" : serverVersion)）。"
+        case 4003:
+            return reason.isEmpty ? "服务端拒绝了这条连接。" : "服务端拒绝了这条连接：\(reason)"
+        case 1000:
+            return "连接已关闭。"
+        default:
+            return reason.isEmpty ? "连接断开。" : "连接断开：\(reason)"
+        }
+    }
+
+    private func scheduleReconnect() {
+        guard phase != .idle else { return }
+        reconnectTask?.cancel()
+        reconnectAttempt = min(reconnectAttempt + 1, 6)
+        let delay = min(30.0, pow(2.0, Double(reconnectAttempt - 1)))
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.reconnect()
+        }
+    }
+
+    private func reconnect() async {
+        guard endpoint != nil, phase != .idle else { return }
+        phase = .connecting("正在重连")
+        do {
+            if mode == .web, let endpoint {
+                cookie = try await webCookie(endpoint)
+            }
+            try openSocket()
+        } catch {
+            phase = .failed(message(for: error))
+            scheduleReconnect()
+        }
+    }
+
+    private func message(for error: Error) -> String {
+        if let netError = error as? NetError {
+            if case .certificate(let fingerprint) = netError {
+                trustPrompt = TrustPrompt(fingerprint: fingerprint)
+            }
+            return netError.localizedDescription
+        }
+        return error.localizedDescription
+    }
+
+    /// 用户核对过指纹后调用：记住它并重连。
+    func trustObservedCertificate() {
+        guard let prompt = trustPrompt else { return }
+        prefs.value.fingerprint = prompt.fingerprint
+        trustPrompt = nil
+        Task {
+            await connect(mode: mode, address: prefs.value.address, credential: credential, totp: totp)
+        }
+    }
+
+    // MARK: - 帧处理
+
+    private func handle(_ frame: Frame) {
+        switch frame.type {
+        case "ready":
+            applyReady(frame)
+        case "devices":
+            devices = (frame.list("devices") ?? []).compactMap { DeviceInfo($0) }
+        case "projects":
+            projects = (frame.list("projects") ?? []).compactMap { ProjectInfo($0) }
+        case "session.updated":
+            if let session = SessionInfo(frame["session"]) { upsert(session) }
+        case "session.deleted":
+            if let id = frame.text("sessionId") { removeSession(id) }
+        case "quota":
+            quota = QuotaInfo(frame.raw)
+        case "session.snapshot":
+            applySnapshot(frame)
+        case "session.history.part":
+            applyChunk(frame)
+        case "session.event":
+            if let event = SessionEvent(frame["event"]) { applyEvent(event) }
+        case "session.fragment":
+            applyFragment(frame)
+        case "response":
+            applyResponse(frame)
+        case "connection.error":
+            connectionError(frame)
+        default:
+            break
+        }
+    }
+
+    private func applyReady(_ frame: Frame) {
+        serverVersion = frame.text("version") ?? ""
+        if let version = frame.int("protocolVersion") { protocolVersion = version }
+        adapter = frame.text("adapter") ?? adapter
+        connectionId = frame.text("connectionId") ?? ""
+        serverDeviceId = frame.text("serverDeviceId") ?? ""
+        browser = BrowserInfo(frame["browser"])
+        if let list = frame.list("sessions") {
+            sessions = list.compactMap { SessionInfo($0) }
+        }
+        if let list = frame.list("projects") {
+            projects = list.compactMap { ProjectInfo($0) }
+        }
+        quota = QuotaInfo(frame.raw)
+        phase = .ready
+        everReady = true
+        reconnectAttempt = 0
+
+        // 服务凭据直连要先自报身份：同一台手机一直用同一个 ID
+        if mode == .service {
+            net.send(object: ["type": "device", "id": prefs.value.deviceID, "platform": "darwin"])
+        }
+        send("quota.watch", ["active": true])
+        startKeepAlive()
+
+        let wanted = prefs.value.lastSessionID.flatMap { id in
+            sessions.contains { $0.id == id } ? id : nil
+        }
+        let newest = sessions.max { $0.updatedAt < $1.updatedAt }?.id
+        open(sessionId: wanted ?? newest)
+    }
+
+    private func upsert(_ session: SessionInfo) {
+        if let index = sessions.firstIndex(where: { $0.id == session.id }) {
+            sessions[index] = session
+        } else {
+            sessions.append(session)
+        }
+        sessions.sort { $0.updatedAt > $1.updatedAt }
+        turnCache.removeValue(forKey: session.id)
+    }
+
+    private func removeSession(_ id: String) {
+        sessions.removeAll { $0.id == id }
+        eventsBySession.removeValue(forKey: id)
+        liveBySession.removeValue(forKey: id)
+        historyBySession.removeValue(forKey: id)
+        turnCache.removeValue(forKey: id)
+        if selectedSessionId == id { selectedSessionId = nil }
+    }
+
+    private func applySnapshot(_ frame: Frame) {
+        guard let session = SessionInfo(frame["session"]) else { return }
+        let incoming = (frame.list("events") ?? []).compactMap { SessionEvent($0) }
+        let mode = frame.text("mode") ?? "replace"
+        let reset = frame.bool("reset") ?? false
+        upsert(session)
+
+        let held = (mode == "replace" || reset) ? [] : (eventsBySession[session.id] ?? [])
+        let list = mode == "prepend" ? merge(incoming, held) : merge(held, incoming)
+        eventsBySession[session.id] = list
+        liveBySession.removeValue(forKey: session.id)
+        turnCache.removeValue(forKey: session.id)
+
+        var state = historyBySession[session.id] ?? HistoryState()
+        state.firstSequence = frame.int("firstSequence") ?? (list.first?.sequence ?? 0)
+        state.lastSequence = max(frame.int("lastSequence") ?? 0, list.last?.sequence ?? 0)
+        state.hasEarlier = frame.bool("hasEarlier") ?? false
+        state.loaded = true
+        state.loadingEarlier = false
+        historyBySession[session.id] = state
+    }
+
+    /// 两段事件合并：按 sequence 去重排序。
+    private func merge(_ first: [SessionEvent], _ second: [SessionEvent]) -> [SessionEvent] {
+        var seen = Set<Int>()
+        var result: [SessionEvent] = []
+        for event in first + second where !seen.contains(event.sequence) {
+            seen.insert(event.sequence)
+            result.append(event)
+        }
+        return result.sorted { $0.sequence < $1.sequence }
+    }
+
+    private func applyEvent(_ event: SessionEvent) {
+        // 同一运行里任何一条落库事件到达，正在流式的那段就被它取代
+        liveBySession.removeValue(forKey: event.sessionId)
+        var list = eventsBySession[event.sessionId] ?? []
+        if let index = list.firstIndex(where: { $0.sequence == event.sequence }) {
+            list[index] = event
+        } else {
+            list.append(event)
+            list.sort { $0.sequence < $1.sequence }
+        }
+        eventsBySession[event.sessionId] = list
+        turnCache.removeValue(forKey: event.sessionId)
+        var state = historyBySession[event.sessionId] ?? HistoryState()
+        state.lastSequence = max(state.lastSequence, event.sequence)
+        if state.firstSequence == 0 { state.firstSequence = event.sequence }
+        historyBySession[event.sessionId] = state
+
+        if event.sessionId == selectedSessionId {
+            if event.type == "native.capabilities", let list = event.payload.list("models") {
+                models = list.compactMap { item -> ModelOption? in
+                    guard let value = item.text("value") else { return nil }
+                    return ModelOption(value: value, name: item.text("displayName") ?? value)
+                }
+            }
+            if event.type == "native.metrics" {
+                contextPercent = event.payload["context"]?["percentage"]?.integer
+            }
+        }
+    }
+
+    private func applyFragment(_ frame: Frame) {
+        guard let sessionId = frame.text("sessionId"), let incoming = frame["payload"] else { return }
+        let runId = frame.text("runId") ?? ""
+        if let open = liveBySession[sessionId], continues(open.payload, incoming) {
+            liveBySession[sessionId] = LiveFragment(
+                payload: appending(open.payload, incoming),
+                runId: runId.isEmpty ? open.runId : runId,
+                at: open.at
+            )
+        } else {
+            liveBySession[sessionId] = LiveFragment(payload: incoming, runId: runId, at: ISO.now())
+        }
+        turnCache.removeValue(forKey: sessionId)
+    }
+
+    /// 连着上一条片段吗：同一个 messageId，或同一个工具的同一条流。
+    private func continues(_ open: JSONValue, _ next: JSONValue) -> Bool {
+        guard open.text("type") == next.text("type") else { return false }
+        if let messageId = open.text("messageId") { return messageId == next.text("messageId") }
+        guard open.text("toolId") == next.text("toolId") else { return false }
+        if open.text("type") != "tool.output" { return true }
+        return open.text("stream") == next.text("stream")
+    }
+
+    private func appending(_ open: JSONValue, _ next: JSONValue) -> JSONValue {
+        guard var fields = open.object else { return next }
+        let current = fields["text"]?.string ?? ""
+        fields["text"] = .string(current + (next.text("text") ?? ""))
+        return .object(fields)
+    }
+
+    private func applyChunk(_ frame: Frame) {
+        guard let requestId = frame.requestId else { return }
+        historyChunks[requestId, default: ""] += frame.text("data") ?? ""
+        if frame.bool("last") == true {
+            let text = historyChunks.removeValue(forKey: requestId) ?? ""
+            if let value = JSONValue.parse(text), let messages = value.array {
+                for message in messages { handle(Frame(message)) }
+            }
+        } else {
+            // 每一块都要回执，服务端才发下一块
+            net.send(object: ["type": "session.history.next", "requestId": requestId])
+        }
+    }
+
+    private func applyResponse(_ frame: Frame) {
+        guard let requestId = frame.requestId else { return }
+        let entry = pending.removeValue(forKey: requestId)
+        if frame.ok == true {
+            entry?.ok?(frame)
+        } else {
+            if let fail = entry?.fail {
+                fail(frame)
+            } else {
+                let text = frame.text("phrase") ?? frame.text("message") ?? ""
+                if !text.isEmpty { notice = text }
+            }
+        }
+    }
+
+    private func connectionError(_ frame: Frame) {
+        let text = frame.text("phrase") ?? frame.text("message") ?? "连接被拒绝。"
+        notice = text
+        if let service = frame.text("service") { serverVersion = service }
+        phase = .failed(text)
+    }
+
+    private func startKeepAlive() {
+        keepAliveTask?.cancel()
+        guard mode == .web else { return }
+        keepAliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 50 * 1_000_000_000)
+                guard let self else { return }
+                if self.phase.isReady {
+                    self.net.send(object: ["type": "web.activity"])
+                }
+            }
+        }
+    }
+
+    // MARK: - 收发
+
+    @discardableResult
+    func send(
+        _ type: String,
+        _ extra: [String: Any] = [:],
+        onOK: ((Frame) -> Void)? = nil,
+        onFail: ((Frame) -> Void)? = nil
+    ) -> String {
+        let requestId = UUID().uuidString
+        var body: [String: Any] = ["type": type, "requestId": requestId]
+        for (key, value) in extra { body[key] = value }
+        if onOK != nil || onFail != nil { pending[requestId] = (onOK, onFail) }
+        net.send(object: body)
+        return requestId
+    }
+}
+
+enum ISO {
+    private static let formatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    static func now() -> String { formatter.string(from: Date()) }
+}
