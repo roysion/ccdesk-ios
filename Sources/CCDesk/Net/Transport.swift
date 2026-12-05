@@ -122,6 +122,9 @@ final class Net {
     }
 
     private func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let host = request.url?.host ?? ""
+        let port = request.url?.port.map { ":\($0)" } ?? ""
+        let target = host.isEmpty ? "服务器" : "\(host)\(port)"
         do {
             return try await session.data(for: request)
         } catch let error as URLError {
@@ -132,14 +135,18 @@ final class Net {
                     throw NetError.certificate(fingerprint: observed)
                 }
                 throw NetError.transport("TLS 没有通过校验：\(error.localizedDescription)")
-            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
-                throw NetError.transport("连不上服务器：\(error.localizedDescription)")
+            case .cannotFindHost, .dnsLookupFailed:
+                throw NetError.transport("找不到主机 \(target)。\n检查地址拼写；内网域名要在同一网络里或用 IP；地址里只能有一个 scheme（https:// 或 wss://，写了 wss 也可以）。")
+            case .cannotConnectToHost:
+                throw NetError.transport("连不上 \(target)：端口没监听，或被防火墙/安全组拦了。")
             case .timedOut:
-                throw NetError.transport("连接超时，检查地址、端口和网络。")
+                throw NetError.transport("连接 \(target) 超时：地址通但没回应，检查端口和代理。")
             case .notConnectedToInternet, .networkConnectionLost:
                 throw NetError.transport("网络不可用：\(error.localizedDescription)")
+            case .appTransportSecurityRequiresSecureConnection:
+                throw NetError.transport("系统不允许明文 HTTP。用 https:// 或 wss:// 的地址。")
             default:
-                throw NetError.transport(error.localizedDescription)
+                throw NetError.transport("\(target)：\(error.localizedDescription)")
             }
         } catch {
             throw NetError.transport(error.localizedDescription)

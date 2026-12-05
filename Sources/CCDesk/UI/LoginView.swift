@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct LoginView: View {
     @EnvironmentObject private var app: AppModel
@@ -68,7 +68,7 @@ struct LoginView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     fieldTitle("服务器")
                     HStack(spacing: 8) {
-                        TextField("https://desk.example.com:8787", text: $address)
+                        TextField("https://desk.example.com:8787 或 wss://…/ws", text: $address)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -90,6 +90,9 @@ struct LoginView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Text("地址可以直接粘桌面客户端里的那条 wss:// 链接，尾部的 /ws 会自动去掉。")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
                     Text(mode == .service
                          ? "用安装服务端时打印的凭据连 /ws，不需要开启浏览器访问。"
                          : "用桌面端「设置 → 浏览器访问」开启的入口登录。")
