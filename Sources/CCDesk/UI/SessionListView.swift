@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct SessionListView: View {
     @EnvironmentObject private var app: AppModel
@@ -11,6 +11,7 @@ struct SessionListView: View {
     @State private var renameText = ""
     @State private var deleting: SessionInfo?
     @State private var moving: SessionInfo?
+    @State private var showFiles = false
 
     var body: some View {
         List {
@@ -87,6 +88,16 @@ struct SessionListView: View {
                 .accessibilityLabel("设置")
             }
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    app.openFiles(target: "server")
+                    showFiles = true
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .accessibilityLabel("文件")
+                .disabled(!app.filesAvailable)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button(action: onNewSession) {
                     Image(systemName: "square.and.pencil")
                 }
@@ -114,6 +125,9 @@ struct SessionListView: View {
                 deleting = nil
             }
             Button(Phrases.key("common:cancel"), role: .cancel) { deleting = nil }
+        }
+        .sheet(isPresented: $showFiles) {
+            NavigationStack { FilesView(session: app.files) }
         }
         .sheet(item: $moving) { session in
             NavigationStack {

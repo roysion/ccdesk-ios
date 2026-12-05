@@ -61,6 +61,9 @@ final class AppModel: ObservableObject {
     @Published var sessionStats: [String: SessionStats] = [:]
     /// 正在看的终端（直连模式才有）。
     @Published var terminal: TerminalState?
+    /// 服务端的文件面板能力与那条会话（一直同一个对象，换目标时重连）。
+    @Published var filesState: FilesState?
+    let files = FilesSession()
 
     var eventsBySession: [String: [SessionEvent]] = [:]
     var liveBySession: [String: LiveFragment] = [:]
@@ -71,6 +74,9 @@ final class AppModel: ObservableObject {
     var mode: ConnectionMode = .service
     var endpoint: Endpoint?
     var cookie = ""
+    /// 文件面板要用的一条通道密钥（`tunnel.offer` 给的）。
+    var tunnelConnectionId = ""
+    var tunnelSecret = ""
 
     private var historyChunks: [String: String] = [:]
     private var pending: [String: (ok: ((Frame) -> Void)?, fail: ((Frame) -> Void)?)] = [:]
@@ -290,7 +296,7 @@ final class AppModel: ObservableObject {
                 "protocolVersion": protocolVersion,
                 "token": credential,
                 "deviceName": prefs.value.deviceName,
-                "tunnel": false,
+                "tunnel": true,
             ])
         }
     }
@@ -401,6 +407,9 @@ final class AppModel: ObservableObject {
             applyFragment(frame)
         case "response":
             applyResponse(frame)
+        case "tunnel.offer":
+            tunnelConnectionId = frame.text("connectionId") ?? connectionId
+            tunnelSecret = frame.text("secret") ?? ""
         case "terminal.opened":
             if let id = frame.text("terminalId") {
                 terminal?.terminalId = id
@@ -440,6 +449,7 @@ final class AppModel: ObservableObject {
             projects = list.compactMap { ProjectInfo($0) }
         }
         quota = QuotaInfo(frame["quota"])
+        filesState = FilesState(frame["files"])
         phase = .ready
         everReady = true
         handshakeAccepted = true

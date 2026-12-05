@@ -329,6 +329,28 @@ extension AppModel {
         terminal?.text = ""
     }
 
+    // MARK: 文件面板
+
+    /// 文件面板能不能用：直连模式、服务端给了 files、并且拿到了通道密钥。
+    var filesAvailable: Bool {
+        mode == .service && filesState != nil && !tunnelSecret.isEmpty
+    }
+
+    /// 打开文件面板（`server` 或某台设备的 ID）。
+    func openFiles(target: String) {
+        guard filesAvailable, let endpoint, let url = endpoint.serviceSocketURL else {
+            notice = "文件面板要用「服务凭据直连」方式，并且服务端要支持（0.3.17 起）。"
+            return
+        }
+        files.reset()
+        files.connect(url: url, connectionId: tunnelConnectionId, secret: tunnelSecret, delegate: net.delegate)
+        Task { await files.open(target: target) }
+    }
+
+    func closeFiles() {
+        files.close()
+    }
+
     // MARK: 退出
 
     func signOut(forgetCredential: Bool) async {
