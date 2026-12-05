@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var fingerprint = ""
+    @State private var origin = ""
     @State private var deviceName = ""
     @State private var confirmingSignOut = false
 
@@ -49,6 +50,20 @@ struct SettingsView: View {
                     }
                 }
                 Text("自签部署时，这串指纹来自服务器安装汇总或桌面客户端的连接信息。留空则按系统信任链校验。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("浏览器访问") {
+                TextField("Origin 头（可选）", text: $origin)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.system(.footnote, design: .monospaced))
+                Button("保存并重连") {
+                    app.prefs.value.originOverride = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+                    reconnect()
+                }
+                Text("服务端要求 Origin 与它由 Host 算出的来源一致；经反向代理、端口映射或只填了 IP 时，这里手填真实来源。握手失败会自动改用服务凭据直连。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -113,6 +128,7 @@ struct SettingsView: View {
         }
         .onAppear {
             fingerprint = app.prefs.value.fingerprint
+            origin = app.prefs.value.originOverride
             deviceName = app.prefs.value.deviceName
         }
     }

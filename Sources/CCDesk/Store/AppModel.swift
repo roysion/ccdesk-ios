@@ -73,6 +73,8 @@ final class AppModel: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     private var keepAliveTask: Task<Void, Never>?
     private var handshakeSent = false
+    private var handshakeAccepted = false
+    private var fallbackAttempted = false
 
     init() {
         net.onFrame = { [weak self] frame in self?.handle(frame) }
@@ -169,6 +171,8 @@ final class AppModel: ObservableObject {
         self.mode = mode
         self.credential = credential
         self.totp = totp
+        fallbackAttempted = false
+        handshakeAccepted = false
         net.delegate.pin = NetDelegate.normalize(prefs.value.fingerprint)
         phase = .connecting("正在检查服务器")
 
@@ -191,14 +195,22 @@ final class AppModel: ObservableObject {
         guard let endpoint else { throw NetError.badAddress }
         var headers: [String: String] = [:]
         if mode == .web {
-            headers["Origin"] = endpoint.originHeader
+            headers["Origin"] = originHeader(endpoint)
             headers["Cookie"] = cookie
         }
         guard let url = mode == .web ? endpoint.webSocketURL : endpoint.serviceSocketURL else {
             throw NetError.badAddress
         }
         handshakeSent = false
+        handshakeAccepted = false
         net.open(url, headers: headers)
+    }
+
+    /// 浏览器访问要的 `Origin` 必须与服务端由 `Host` 算出的来源一字不差；
+    /// 走反向代理或端口转发时客户端推算的值可能不同，所以留了一个手工覆盖。
+    private func originHeader(_ endpoint: Endpoint) -> String {
+        let override = prefs.value.originOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        return override.isEmpty ? endpoint.originHeader : override
     }
 
     private func webCookie(_ endpoint: Endpoint) async throws -> String {
@@ -256,6 +268,14 @@ final class AppModel: ObservableObject {
 
     private func socketClosed(code: Int, reason: String) {
         guard phase != .idle else { return }
+        // 浏览器入口握手没成（Origin 被系统改写、或代理改了 Host）时，用同一份凭据走 /ws 再来一次
+        if mode == .web, !handshakeAccepted, !fallbackAttempted, credential.count >= 24 {
+            fallbackAttempted = true
+            mode = .service
+            notice = "浏览器入口没能建立通道，已改用服务凭据直连。"
+            Task { await reconnect() }
+            return
+        }
         phase = .failed(describe(close: code, reason: reason))
         if code == 4001 || code == 4002 { return }
         scheduleReconnect()
@@ -373,6 +393,7 @@ final class AppModel: ObservableObject {
         quota = QuotaInfo(frame.raw)
         phase = .ready
         everReady = true
+        handshakeAccepted = true
         reconnectAttempt = 0
 
         // 服务凭据直连要先自报身份：同一台手机一直用同一个 ID

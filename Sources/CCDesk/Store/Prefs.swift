@@ -59,6 +59,8 @@ struct StoredSettings: Codable {
     var rememberCredential: Bool = true
     var showThinking: Bool = true
     var webPrefixHint: String = ""
+    /// 浏览器访问时手工指定的 `Origin` 头；留空就用地址本身推算出来的那个。
+    var originOverride: String = ""
 }
 
 /// 本机设置。用显式的 `objectWillChange` 而不是 `@Published`，这样持久化可以直接写在 `didSet` 里。

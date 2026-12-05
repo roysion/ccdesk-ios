@@ -8,6 +8,7 @@ struct LoginView: View {
     @State private var credential = ""
     @State private var totp = ""
     @State private var fingerprint = ""
+    @State private var origin = ""
     @State private var remember = true
     @State private var busy = false
     @State private var error: String?
@@ -60,6 +61,13 @@ struct LoginView: View {
                         Text("自签部署时填安装汇总里打印的 SHA-256 指纹，冒号可有可无。留空则按系统信任链校验；首次连接不通时会把观察到的指纹摆出来让你确认。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                        TextField("Origin 头（可选）", text: $origin)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(.footnote, design: .monospaced))
+                        Text("只在「浏览器访问」方式下用。服务端要求 Origin 与它由 Host 算出的来源一字不差；经反向代理或端口映射时自动推算的值可能不对，这时手填例如 https://desk.example.com。握手失败会自动改用服务凭据直连。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                         LabeledContent("协议版本", value: "由服务器 /health 自动读取")
                             .font(.footnote)
                     }
@@ -104,6 +112,7 @@ struct LoginView: View {
     private func load() {
         if address.isEmpty { address = app.prefs.value.address }
         if fingerprint.isEmpty { fingerprint = app.prefs.value.fingerprint }
+        if origin.isEmpty { origin = app.prefs.value.originOverride }
         if credential.isEmpty, let saved = Prefs.credential { credential = saved }
     }
 
@@ -114,6 +123,7 @@ struct LoginView: View {
         app.prefs.value.mode = mode
         app.prefs.value.address = address.trimmingCharacters(in: .whitespacesAndNewlines)
         app.prefs.value.fingerprint = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+        app.prefs.value.originOverride = origin.trimmingCharacters(in: .whitespacesAndNewlines)
         if remember { Prefs.credential = credential }
         app.prefs.value.webPrefixHint = app.prefs.value.address
 
