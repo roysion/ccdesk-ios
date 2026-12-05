@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 extension AppModel {
     // MARK: 订阅与历史
@@ -18,6 +18,7 @@ extension AppModel {
             "afterSequence": state.lastSequence,
         ])
         refreshStats(sessionId)
+        refreshModels()
     }
 
     func loadEarlier() {
@@ -265,6 +266,67 @@ extension AppModel {
             notice = error.localizedDescription
             return nil
         }
+    }
+
+    // MARK: 终端
+
+    /// 开一个终端：服务端在会话所在的电脑上起 PTY，输出走这条连接。
+    func openTerminal() {
+        guard let session = activeSession else { return }
+        guard desktopCommandsAvailable else {
+            notice = "终端要用「服务凭据直连」方式。"
+            return
+        }
+        guard session.activeRun == nil else {
+            notice = "这个会话正在运行，等它结束再开终端。"
+            return
+        }
+        terminal = TerminalState(sessionId: session.id)
+        send("terminal.open", [
+            "sessionId": session.id,
+            "cols": 90,
+            "rows": 40,
+        ], onOK: { [weak self] _ in
+            Task { @MainActor in self?.terminal?.requested = true }
+        }, onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+                self?.terminal = nil
+            }
+        })
+    }
+
+    func closeTerminal() {
+        if let terminal, let id = terminal.terminalId {
+            send("terminal.close", ["sessionId": terminal.sessionId, "terminalId": id])
+        }
+        terminal = nil
+    }
+
+    /// 输入一行命令（自动补回车）。
+    func terminalInput(_ text: String) {
+        guard let terminal, let id = terminal.terminalId, terminal.alive else { return }
+        sendRaw([
+            "type": "terminal.input",
+            "sessionId": terminal.sessionId,
+            "terminalId": id,
+            "data": text + "\r",
+        ])
+    }
+
+    func terminalResize(cols: Int, rows: Int) {
+        guard let terminal, let id = terminal.terminalId, terminal.alive else { return }
+        sendRaw([
+            "type": "terminal.resize",
+            "sessionId": terminal.sessionId,
+            "terminalId": id,
+            "cols": max(20, min(400, cols)),
+            "rows": max(5, min(160, rows)),
+        ])
+    }
+
+    func clearTerminalOutput() {
+        terminal?.text = ""
     }
 
     // MARK: 退出

@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct Composer: View {
     @EnvironmentObject private var app: AppModel
@@ -31,6 +31,16 @@ struct Composer: View {
             }
         }
         .background(.bar)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button {
+                    focused = false
+                } label: {
+                    Text("收起键盘").font(.footnote)
+                }
+            }
+        }
     }
 
     // MARK: 状态条
@@ -181,6 +191,7 @@ struct Composer: View {
             .accessibilityLabel(Phrases.key("session:composer.continue"))
         } else {
             Button {
+                focused = false
                 app.sendMessage(draft)
                 draft = ""
             } label: {

@@ -1,4 +1,5 @@
 ﻿import SwiftUI
+import UIKit
 
 struct ToolRowView: View {
     @EnvironmentObject private var app: AppModel
@@ -6,6 +7,7 @@ struct ToolRowView: View {
     let live: Bool
 
     @State private var open = false
+    @State private var shareURL: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -15,6 +17,30 @@ struct ToolRowView: View {
                 header
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                if let output = item.output, !output.isEmpty {
+                    Button {
+                        saveAsFile(output)
+                    } label: {
+                        Label("保存输出为文件", systemImage: "square.and.arrow.down")
+                    }
+                    Button {
+                        UIPasteboard.general.string = output
+                    } label: {
+                        Label("拷贝输出", systemImage: "doc.on.doc")
+                    }
+                }
+                if !item.toolInput.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = item.toolInput
+                    } label: {
+                        Label("拷贝入参", systemImage: "curlybraces")
+                    }
+                }
+            }
+            .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+                if let shareURL { ShareSheet(items: [shareURL]) }
+            }
 
             if open || item.state == .approval || item.isPlan || item.isQuestion {
                 details
@@ -90,6 +116,14 @@ struct ToolRowView: View {
             }
         }
         .padding(.leading, 22)
+    }
+
+    private func saveAsFile(_ text: String) {
+        let name = "\(item.toolName)-output"
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
+            .appendingPathExtension("txt")
+        if (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil { shareURL = url }
     }
 
     private var planText: String? {
@@ -386,7 +420,7 @@ struct PlanCard: View {
                     .background(Theme.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    MarkdownText(text: plan, size: .footnote)
+                    MarkdownText(text: plan, style: .footnote)
                         .padding(2)
                 }
                 .frame(maxHeight: 320)

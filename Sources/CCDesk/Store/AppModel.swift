@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 import SwiftUI
 
 enum Phase: Equatable {
@@ -59,6 +59,8 @@ final class AppModel: ObservableObject {
     @Published var attention: Set<String> = []
     /// 一个会话的累计用量，按需向服务端要。
     @Published var sessionStats: [String: SessionStats] = [:]
+    /// 正在看的终端（直连模式才有）。
+    @Published var terminal: TerminalState?
 
     var eventsBySession: [String: [SessionEvent]] = [:]
     var liveBySession: [String: LiveFragment] = [:]
@@ -132,6 +134,18 @@ final class AppModel: ObservableObject {
     func refreshStats(_ sessionId: String? = nil) {
         guard let id = sessionId ?? selectedSessionId else { return }
         send("session.stats", ["sessionId": id])
+    }
+
+    /// 额度属于账号，服务端只在有人要求时重新向官方读一次。
+    func refreshQuota() {
+        guard let id = selectedSessionId ?? sessions.first?.id else { return }
+        send("session.status", ["sessionId": id, "quota": true], onFail: { _ in })
+    }
+
+    /// 模型目录由 CLI 报出（`native.capabilities`）；新会话还没有运行过时，主动读一次状态就有了。
+    func refreshModels() {
+        guard models.isEmpty, let id = selectedSessionId ?? sessions.first?.id else { return }
+        send("session.status", ["sessionId": id], onFail: { _ in })
     }
 
     func session(_ id: String) -> SessionInfo? { sessions.first { $0.id == id } }
@@ -387,6 +401,24 @@ final class AppModel: ObservableObject {
             applyFragment(frame)
         case "response":
             applyResponse(frame)
+        case "terminal.opened":
+            if let id = frame.text("terminalId") {
+                terminal?.terminalId = id
+                terminal?.alive = true
+            }
+        case "terminal.data":
+            let chunk = frame.text("data") ?? ""
+            terminal?.append(chunk)
+            if let terminal, let id = terminal.terminalId {
+                sendRaw(["type": "terminal.ack", "sessionId": terminal.sessionId,
+                         "terminalId": id, "bytes": max(1, chunk.utf8.count)])
+            }
+        case "terminal.closed":
+            terminal?.alive = false
+            terminal?.exitCode = frame["exitCode"]?.integer
+        case "terminal.detached":
+            terminal?.alive = false
+            notice = "终端已从这里脱离（另一处接手或超时）。"
         case "connection.error":
             connectionError(frame)
         default:
@@ -407,10 +439,12 @@ final class AppModel: ObservableObject {
         if let list = frame.list("projects") {
             projects = list.compactMap { ProjectInfo($0) }
         }
-        quota = QuotaInfo(frame.raw)
+        quota = QuotaInfo(frame["quota"])
         phase = .ready
         everReady = true
         handshakeAccepted = true
+        TextScale.factor = CGFloat(prefs.value.fontScale)
+        Notifier.prepareIfNeeded(prefs.value.notifyApprovals)
         reconnectAttempt = 0
 
         // 服务凭据直连要先自报身份：同一台手机一直用同一个 ID
@@ -619,6 +653,11 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - 收发
+
+    /// 终端控制帧没有 requestId，直接发。
+    func sendRaw(_ body: [String: Any]) {
+        net.send(object: body)
+    }
 
     @discardableResult
     func send(

@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
@@ -181,7 +181,10 @@ struct SettingsView: View {
                 }
                 Slider(value: Binding(
                     get: { app.prefs.value.fontScale },
-                    set: { app.prefs.value.fontScale = $0 }
+                    set: {
+                        app.prefs.value.fontScale = $0
+                        TextScale.factor = CGFloat($0)
+                    }
                 ), in: 0.9...1.3, step: 0.05)
             }
         } header: {
@@ -394,10 +397,14 @@ struct QuotaView: View {
         }
         .navigationTitle(Phrases.key("account:usageTitle"))
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(Phrases.key("common:close")) {}
-                    .opacity(0)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    app.refreshQuota()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
             }
         }
+        .onAppear { app.refreshQuota() }
     }
 }

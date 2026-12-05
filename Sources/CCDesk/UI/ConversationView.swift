@@ -14,6 +14,7 @@ struct ConversationView: View {
     @State private var exporting = false
     @State private var moving = false
     @State private var shareURL: URL?
+    @State private var showTerminal = false
 
     private let bottomID = "bottom"
 
@@ -58,6 +59,7 @@ struct ConversationView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 12)
                 }
+                .scrollDismissesKeyboard(.immediately)
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 14).onChanged { value in
                         if value.translation.height > 24 { follow = false }
@@ -120,6 +122,7 @@ struct ConversationView: View {
             Button(Phrases.key("common:cancel"), role: .cancel) {}
         }
         .sheet(isPresented: $showQuota) { NavigationStack { QuotaView() } }
+        .sheet(isPresented: $showTerminal) { TerminalView() }
         .sheet(isPresented: $showStats) {
             if let session { NavigationStack { SessionStatsView(session: session) } }
         }
@@ -171,6 +174,14 @@ struct ConversationView: View {
                             showQuota = true
                         } label: {
                             Label(Phrases.key("account:quota.openUsage"), systemImage: "gauge")
+                        }
+                        if app.desktopCommandsAvailable {
+                            Button {
+                                app.openTerminal()
+                                showTerminal = true
+                            } label: {
+                                Label("终端（取文件用）", systemImage: "terminal")
+                            }
                         }
                     }
                     if app.desktopCommandsAvailable {
@@ -452,7 +463,7 @@ struct ThinkingRow: View {
             }
             .buttonStyle(.plain)
             if open {
-                MarkdownText(text: item.text, size: .footnote, secondary: true)
+                MarkdownText(text: item.text, style: .footnote, secondary: true)
             }
         }
     }
