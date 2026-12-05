@@ -38,7 +38,7 @@ enum TextScale {
     static var factor: CGFloat = 1.0
 }
 
-enum MarkdownText {
+enum MarkdownRenderer {
     static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         if let parsed = try? AttributedString(markdown: text, options: options) { return parsed }
@@ -53,7 +53,7 @@ enum MarkdownText {
         let base: NSAttributedString
         if monospaced {
             base = NSAttributedString(string: text)
-        } else if let converted = try? NSAttributedString(MarkdownText.inline(text)) {
+        } else if let converted = try? NSAttributedString(MarkdownRenderer.inline(text)) {
             base = converted
         } else {
             base = NSAttributedString(string: text)
@@ -88,7 +88,7 @@ struct MarkdownText: View {
                 if let code = block.code {
                     CodeBlock(code: code, language: block.language)
                 } else if !block.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    SelectableText(attributed: MarkdownText.attributed(
+                    SelectableText(attributed: MarkdownRenderer.attributed(
                         block.text,
                         style: style,
                         colour: secondary ? .secondaryLabel : .label
@@ -147,7 +147,7 @@ struct CodeBlock: View {
             if !language.isEmpty {
                 Text(language).font(.caption2).foregroundStyle(.secondary)
             }
-            SelectableText(attributed: MarkdownText.attributed(
+            SelectableText(attributed: MarkdownRenderer.attributed(
                 code, style: .footnote, monospaced: true
             ))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +165,7 @@ struct OutputBlock: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
-            SelectableText(attributed: MarkdownText.attributed(text, style: .footnote, monospaced: true))
+            SelectableText(attributed: MarkdownRenderer.attributed(text, style: .footnote, monospaced: true))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
         }
