@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct ToolRowView: View {
     @EnvironmentObject private var app: AppModel
@@ -70,7 +70,7 @@ struct ToolRowView: View {
     @ViewBuilder
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !item.toolInput.isEmpty, item.toolInput != "{}" {
+            if app.prefs.value.showToolInput, !item.toolInput.isEmpty, item.toolInput != "{}" {
                 OutputBlock(text: item.toolInput, maxHeight: 160)
             }
             if let liveOutput = item.liveOutput, item.output == nil, !liveOutput.isEmpty {

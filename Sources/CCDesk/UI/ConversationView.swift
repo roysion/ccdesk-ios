@@ -1,14 +1,19 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct ConversationView: View {
     @EnvironmentObject private var app: AppModel
     let sessionId: String
 
     @State private var draft = ""
+    @State private var follow = true
     @State private var renaming = false
-    @State private var newTitle = ""
+    @State private var renameText = ""
     @State private var confirmingDelete = false
     @State private var showQuota = false
+    @State private var showStats = false
+    @State private var exporting = false
+    @State private var moving = false
+    @State private var shareURL: URL?
 
     private let bottomID = "bottom"
 
@@ -20,12 +25,13 @@ struct ConversationView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        SessionHeaderBar(session: session)
                         if state.hasEarlier {
                             Button {
                                 app.loadEarlier()
                             } label: {
-                                HStack {
+                                HStack(spacing: 6) {
                                     if state.loadingEarlier { ProgressView().controlSize(.small) }
                                     Text(state.loadingEarlier
                                          ? Phrases.key("session:history.loading")
@@ -34,81 +40,68 @@ struct ConversationView: View {
                                 .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
-                            .padding(.bottom, 4)
+                            .controlSize(.small)
                         }
                         ForEach(turns) { turn in
-                            TurnView(turn: turn, sessionId: sessionId)
+                            TurnView(turn: turn)
+                        }
+                        if turns.isEmpty && state.loaded {
+                            EmptyHint(
+                                title: Phrases.key("session:empty.title"),
+                                detail: "在下面写一句话就开始",
+                                systemImage: "text.bubble"
+                            )
                         }
                         Color.clear.frame(height: 1).id(bottomID)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
                 }
-                .onChange(of: signature) { _, _ in
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        proxy.scrollTo(bottomID, anchor: .bottom)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 14).onChanged { value in
+                        if value.translation.height > 24 { follow = false }
                     }
+                )
+                .onChange(of: signature) { _, _ in
+                    guard follow else { return }
+                    withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(bottomID, anchor: .bottom) }
                 }
                 .onChange(of: sessionId) { _, _ in
-                    app.open(sessionId: sessionId)
-                }
-                .onAppear {
+                    follow = true
                     app.open(sessionId: sessionId)
                     proxy.scrollTo(bottomID, anchor: .bottom)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !follow {
+                        Button {
+                            follow = true
+                            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomID, anchor: .bottom) }
+                        } label: {
+                            Label(Phrases.key("session:toEnd"), systemImage: "arrow.down")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(.thinMaterial, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 12)
+                    }
                 }
             }
             Composer(sessionId: sessionId, draft: $draft)
         }
         .navigationTitle(session?.title ?? Phrases.key("session:empty.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if let session {
-                        Section {
-                            Button {
-                                newTitle = session.title
-                                renaming = true
-                            } label: {
-                                Label(Phrases.key("session:action.rename"), systemImage: "pencil")
-                            }
-                            Button {
-                                app.compact()
-                            } label: {
-                                Label(Phrases.key("session:composer.compact"), systemImage: "rectangle.compress.vertical")
-                            }
-                            Button {
-                                app.mute(session, muted: !session.muted)
-                            } label: {
-                                Label(Phrases.key(session.muted ? "nav:unmute" : "nav:mute"),
-                                      systemImage: session.muted ? "bell" : "bell.slash")
-                            }
-                        }
-                        Section {
-                            Button(role: .destructive) {
-                                confirmingDelete = true
-                            } label: {
-                                Label(Phrases.key("session:action.delete"), systemImage: "trash")
-                            }
-                        }
-                    }
-                    Section {
-                        Button {
-                            showQuota = true
-                        } label: {
-                            Label(Phrases.key("account:quota.openUsage"), systemImage: "chart.bar")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
+        .dynamicTypeSize(app.prefs.value.fontScale > 1.15 ? .xLarge : (app.prefs.value.fontScale > 1.0 ? .large : .medium))
+        .toolbar { toolbar }
+        .onAppear { app.open(sessionId: sessionId) }
         .alert(Phrases.key("session:rename.title"), isPresented: $renaming) {
-            TextField(Phrases.key("session:rename.name"), text: $newTitle)
+            TextField(Phrases.key("session:rename.name"), text: $renameText)
             Button(Phrases.key("common:cancel"), role: .cancel) {}
             Button(Phrases.key("common:save")) {
-                if let session { app.rename(session, to: newTitle) }
+                if let session { app.rename(session, to: renameText) }
             }
         }
         .confirmationDialog(
@@ -121,25 +114,137 @@ struct ConversationView: View {
             }
             Button(Phrases.key("common:cancel"), role: .cancel) {}
         }
-        .sheet(isPresented: $showQuota) {
-            NavigationStack { QuotaView() }
+        .confirmationDialog("导出 Markdown", isPresented: $exporting, titleVisibility: .visible) {
+            Button("只有问答") { export(includeWork: false) }
+            Button("问答和过程") { export(includeWork: true) }
+            Button(Phrases.key("common:cancel"), role: .cancel) {}
+        }
+        .sheet(isPresented: $showQuota) { NavigationStack { QuotaView() } }
+        .sheet(isPresented: $showStats) {
+            if let session { NavigationStack { SessionStatsView(session: session) } }
+        }
+        .sheet(isPresented: $moving) {
+            if let session { NavigationStack { MoveSessionView(session: session) { moving = false } } }
+        }
+        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            if let shareURL { ShareSheet(items: [shareURL]) }
         }
     }
 
-    /// 内容变了的信号：回合数 + 最后一段文本长度。
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                if let session {
+                    Section {
+                        Button {
+                            renameText = session.title
+                            renaming = true
+                        } label: {
+                            Label(Phrases.key("session:action.rename"), systemImage: "pencil")
+                        }
+                        Button {
+                            app.compact()
+                        } label: {
+                            Label(Phrases.key("session:composer.compact"),
+                                  systemImage: "rectangle.compress.vertical")
+                        }
+                        Button {
+                            app.mute(session, muted: !session.muted)
+                        } label: {
+                            Label(Phrases.key(session.muted ? "nav:unmute" : "nav:mute"),
+                                  systemImage: session.muted ? "bell" : "bell.slash")
+                        }
+                    }
+                    Section {
+                        Button {
+                            exporting = true
+                        } label: {
+                            Label(Phrases.key("session:action.export"), systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            showStats = true
+                        } label: {
+                            Label(Phrases.key("session:stats.session"), systemImage: "chart.bar.xaxis")
+                        }
+                        Button {
+                            showQuota = true
+                        } label: {
+                            Label(Phrases.key("account:quota.openUsage"), systemImage: "gauge")
+                        }
+                    }
+                    if app.desktopCommandsAvailable {
+                        Section {
+                            Button {
+                                app.fork(session)
+                            } label: {
+                                Label(Phrases.key("session:action.fork"), systemImage: "arrow.triangle.branch")
+                            }
+                            Button {
+                                moving = true
+                            } label: {
+                                Label(Phrases.key("session:action.move"), systemImage: "folder")
+                            }
+                        }
+                    }
+                    Section {
+                        Button(role: .destructive) {
+                            confirmingDelete = true
+                        } label: {
+                            Label(Phrases.key("session:action.delete"), systemImage: "trash")
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+    }
+
+    private func export(includeWork: Bool) {
+        guard let session, let url = app.exportFile(session, includeWork: includeWork) else { return }
+        shareURL = url
+    }
+
+    /// 需要重画的信号：回合数 + 最后一段文本长度 + 已落库的最大 sequence。
     private var signature: String {
-        let last = turns.last
-        let text = last?.answer?.text.count ?? last?.steps.last?.items.last?.text.count ?? 0
-        let live = app.history(sessionId).lastSequence
-        return "\(turns.count)-\(text)-\(live)"
+        var text = 0
+        if let last = turns.last {
+            text = last.answer?.text.count ?? 0
+            for step in last.steps { for item in step.items { text += item.text.count } }
+        }
+        return "\(turns.count)-\(text)-\(state.lastSequence)"
+    }
+}
+
+/// 顶部的会话元信息：哪台电脑、哪个项目、什么模式。
+struct SessionHeaderBar: View {
+    let session: SessionInfo?
+
+    var body: some View {
+        if let session {
+            HStack(spacing: 8) {
+                Image(systemName: "desktopcomputer")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(session.projectPath)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Chip(text: Phrases.key("session:mode.\(session.permissionMode).name"), tint: Theme.accent)
+                if let model = session.model {
+                    Chip(text: model, tint: .secondary)
+                }
+            }
+        }
     }
 }
 
 struct TurnView: View {
     @EnvironmentObject private var app: AppModel
     let turn: Turn
-    let sessionId: String
-
     @State private var expanded = false
 
     private var foldable: Bool {
@@ -152,7 +257,8 @@ struct TurnView: View {
     }
 
     private var collapsed: Bool {
-        turn.endedAt != nil && foldable && !expanded && turn.pendingApproval == nil
+        guard app.prefs.value.compactTurns else { return false }
+        return turn.endedAt != nil && foldable && !expanded && turn.pendingApproval == nil
     }
 
     var body: some View {
@@ -160,16 +266,26 @@ struct TurnView: View {
             if let question = turn.question, !question.continued {
                 UserBubble(item: question)
             } else if turn.question != nil {
-                Text(Phrases.key("session:note.continued"))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                Chip(text: Phrases.key("session:note.continued"), systemImage: "arrow.clockwise")
             }
 
             if collapsed {
-                summaryRow
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { expanded = true }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                        Text(summary).font(.caption)
+                        Spacer()
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+                    .rowTapArea()
+                }
+                .buttonStyle(.plain)
             } else {
                 ForEach(turn.steps) { step in
-                    StepView(step: step, sessionId: sessionId)
+                    StepView(step: step)
                 }
             }
 
@@ -180,7 +296,7 @@ struct TurnView: View {
             if let stats = turn.stats {
                 Text(statLine(stats))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.tertiary)
             }
 
             ForEach(turn.notices) { notice in
@@ -190,26 +306,7 @@ struct TurnView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var summaryRow: some View {
-        Button {
-            expanded = true
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(summaryText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .contentShape(Rectangle())
-            .padding(.vertical, 6)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var summaryText: String {
+    private var summary: String {
         var parts: [String] = []
         if let outcome = turn.outcome {
             parts.append(Phrases.key("session:turn.\(outcome)"))
@@ -242,7 +339,6 @@ struct TurnView: View {
 
 struct StepView: View {
     let step: Step
-    let sessionId: String
 
     var body: some View {
         switch step {
@@ -263,15 +359,21 @@ struct ItemView: View {
         case .assistant:
             MarkdownText(text: item.text)
         case .thinking:
-            ThinkingRow(item: item)
+            if app.prefs.value.showThinking { ThinkingRow(item: item) }
         case .note:
             Text(item.text)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         case .compact:
-            Text(item.doneAt == nil ? Phrases.key("session:compact.running") : Phrases.key("session:compact.done"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            NoticeLine(item: Item(
+                id: item.id,
+                kind: .notice,
+                runId: item.runId,
+                at: item.at,
+                text: item.doneAt == nil
+                    ? Phrases.key("session:compact.running")
+                    : Phrases.key("session:compact.done")
+            ))
         case .tool:
             ToolRowView(item: item, live: item.endedAt == nil && item.state == .running)
         case .notice:
@@ -291,29 +393,29 @@ struct WorkGroupView: View {
             Button {
                 withAnimation(.easeInOut(duration: 0.15)) { open.toggle() }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Image(systemName: "chevron.right")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 9, weight: .semibold))
                         .rotationEffect(.degrees(open ? 90 : 0))
-                    Text(label)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(label).font(.caption)
                     Spacer()
                 }
-                .contentShape(Rectangle())
+                .foregroundStyle(.secondary)
+                .rowTapArea()
             }
             .buttonStyle(.plain)
 
             if open {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(items) { item in
                         ItemView(item: item)
                     }
                 }
-                .padding(.leading, 10)
+                .padding(.leading, 8)
+                .padding(.vertical, 4)
             }
         }
+        .padding(.vertical, 2)
     }
 
     private var label: String {
@@ -341,14 +443,12 @@ struct ThinkingRow: View {
                 withAnimation(.easeInOut(duration: 0.15)) { open.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "brain")
-                        .font(.caption2)
-                    Text(Phrases.key("session:tool.thinking"))
-                        .font(.caption)
+                    Image(systemName: "brain").font(.system(size: 10))
+                    Text(Phrases.key("session:tool.thinking")).font(.caption)
                     Spacer()
                 }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
+                .foregroundStyle(.tertiary)
+                .rowTapArea()
             }
             .buttonStyle(.plain)
             if open {
@@ -362,11 +462,10 @@ struct NoticeLine: View {
     let item: Item
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: item.isError ? "exclamationmark.triangle" : "info.circle")
-                .font(.caption2)
-            Text(item.text)
-                .font(.caption)
+        HStack(spacing: 5) {
+            Image(systemName: item.isError ? "exclamationmark.triangle.fill" : "info.circle")
+                .font(.system(size: 10))
+            Text(item.text).font(.caption)
         }
         .foregroundStyle(item.isError ? Theme.danger : Color.secondary)
     }
@@ -377,19 +476,19 @@ struct UserBubble: View {
 
     var body: some View {
         HStack {
-            Spacer(minLength: 40)
+            Spacer(minLength: 36)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(item.text)
                     .font(.body)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .foregroundStyle(.primary)
+                    .background(Theme.accent.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .textSelection(.enabled)
                 if let delivery = item.delivery, delivery != "received" {
                     Text(Phrases.key("session:delivery.\(delivery)"))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                 }
             }
         }

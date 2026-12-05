@@ -11,11 +11,13 @@ extension AppModel {
         if selectedSessionId == sessionId && history(sessionId).loaded { return }
         selectedSessionId = sessionId
         prefs.value.lastSessionID = sessionId
+        attention.remove(sessionId)
         let state = history(sessionId)
         send("session.subscribe", [
             "sessionId": sessionId,
             "afterSequence": state.lastSequence,
         ])
+        refreshStats(sessionId)
     }
 
     func loadEarlier() {
@@ -167,6 +169,102 @@ extension AppModel {
 
     func mute(_ session: SessionInfo, muted: Bool) {
         send("session.mute", ["sessionId": session.id, "muted": muted])
+    }
+
+    /// 分叉：从这条会话复制出一条新的（需要直连模式）。
+    func fork(_ session: SessionInfo) {
+        let suffix = "（分叉）"
+        var title = session.title
+        if title.count + suffix.count > 120 { title = String(title.prefix(120 - suffix.count)) }
+        title += suffix
+        send("session.fork", [
+            "sessionId": session.id,
+            "title": title,
+        ], onOK: { [weak self] frame in
+            Task { @MainActor in
+                if let id = frame.text("sessionId") { self?.open(sessionId: id) }
+            }
+        }, onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+            }
+        })
+    }
+
+    /// 把会话移到某个项目（可以在另一台在线电脑上）。
+    func move(_ session: SessionInfo, to project: ProjectInfo) {
+        send("session.move", [
+            "sessionId": session.id,
+            "projectPath": project.path,
+            "deviceId": project.device.id,
+        ], onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+            }
+        })
+    }
+
+    /// 导出成 Markdown：问答必带，过程按参数决定。
+    func markdown(_ session: SessionInfo, includeWork: Bool) -> String {
+        var lines: [String] = []
+        lines.append("# \(session.title)")
+        lines.append("")
+        lines.append("- 项目：`\(session.projectPath)`")
+        lines.append("- 设备：\(deviceName(session.device?.id))")
+        lines.append("- 导出时间：\(Time.stamp(ISO.now()))")
+        lines.append("")
+        for turn in turns(session.id) {
+            if let question = turn.question, !question.continued {
+                lines.append("## 你")
+                lines.append("")
+                lines.append(question.text)
+                lines.append("")
+            }
+            if includeWork {
+                for step in turn.steps {
+                    for item in step.items {
+                        switch item.kind {
+                        case .tool:
+                            lines.append("> 工具 \(item.toolName)：`\(item.toolInput.prefix(400))`")
+                        case .thinking:
+                            lines.append("> 思考：\(item.text.prefix(400))")
+                        default:
+                            break
+                        }
+                    }
+                }
+            }
+            if let answer = turn.answer {
+                lines.append("## Claude")
+                lines.append("")
+                lines.append(answer.text)
+                lines.append("")
+            }
+            for notice in turn.notices {
+                lines.append("_\(notice.text)_")
+                lines.append("")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// 写一份 Markdown 到临时目录，交给分享面板。
+    func exportFile(_ session: SessionInfo, includeWork: Bool) -> URL? {
+        let text = markdown(session, includeWork: includeWork)
+        let name = session.title
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .prefix(60)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(name.isEmpty ? "session" : String(name))
+            .appendingPathExtension("md")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            notice = error.localizedDescription
+            return nil
+        }
     }
 
     // MARK: 退出

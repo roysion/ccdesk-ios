@@ -13,16 +13,16 @@ struct Composer: View {
     private var tooLong: Bool { draft.count > 16_000 }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 6) {
             Divider()
+            pills
             HStack(alignment: .bottom, spacing: 8) {
                 modeMenu
                 field
                 actionButton
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-
+            .padding(.bottom, 8)
             if tooLong {
                 Text(Phrases.key("session:composer.tooLong", ["limit": "16000"]))
                     .font(.caption2)
@@ -33,13 +33,47 @@ struct Composer: View {
         .background(.bar)
     }
 
+    // MARK: 状态条
+
+    private var pills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if running {
+                    Chip(text: Phrases.key("nav:activity.running"), systemImage: "waveform", tint: Theme.accent)
+                }
+                if let session {
+                    Chip(text: Phrases.key("session:mode.\(session.permissionMode).name"), tint: Theme.accent)
+                    if let model = session.model {
+                        Chip(text: model, tint: .secondary)
+                    }
+                    if let effort = session.effort {
+                        Chip(text: Phrases.key("session:effort.\(effort)"), tint: .secondary)
+                    }
+                }
+                if let percent = app.contextPercent {
+                    Chip(text: Phrases.key("session:composer.contextUsed", ["percent": String(percent)]),
+                         systemImage: "circle.dashed",
+                         tint: percent >= 85 ? Theme.danger : (percent >= 65 ? Theme.warn : .secondary))
+                }
+                ForEach(app.quota.headline, id: \.label) { row in
+                    Chip(text: "\(row.label) \(row.percent)%",
+                         tint: row.percent >= 90 ? Theme.danger : (row.percent >= 70 ? Theme.warn : .secondary))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+        }
+    }
+
+    // MARK: 输入
+
     private var field: some View {
         TextField(Phrases.key("session:composer.placeholder"), text: $draft, axis: .vertical)
             .lineLimit(1...6)
             .focused($focused)
             .textFieldStyle(.plain)
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
@@ -69,7 +103,7 @@ struct Composer: View {
                             Text(Phrases.key("session:model.default"))
                         }
                     }
-                    ForEach(app.models, id: \.value) { model in
+                    ForEach(app.models) { model in
                         Button {
                             app.setModel(session, model.value)
                         } label: {
@@ -81,18 +115,41 @@ struct Composer: View {
                         }
                     }
                 }
+                Section(Phrases.key("session:effort.label")) {
+                    Button {
+                        app.setEffort(session, nil)
+                    } label: {
+                        if session.effort == nil {
+                            Label(Phrases.key("session:effort.native"), systemImage: "checkmark")
+                        } else {
+                            Text(Phrases.key("session:effort.native"))
+                        }
+                    }
+                    ForEach(["low", "medium", "high", "xhigh", "max"], id: \.self) { effort in
+                        Button {
+                            app.setEffort(session, effort)
+                        } label: {
+                            if session.effort == effort {
+                                Label(Phrases.key("session:effort.\(effort)"), systemImage: "checkmark")
+                            } else {
+                                Text(Phrases.key("session:effort.\(effort)"))
+                            }
+                        }
+                    }
+                }
                 Section {
                     Button {
                         app.compact()
                     } label: {
-                        Label(Phrases.key("session:composer.compact"), systemImage: "rectangle.compress.vertical")
+                        Label(Phrases.key("session:composer.compact"),
+                              systemImage: "rectangle.compress.vertical")
                     }
                 }
             }
         } label: {
             Image(systemName: "slider.horizontal.3")
                 .font(.body)
-                .padding(8)
+                .padding(9)
                 .background(Theme.card, in: Circle())
         }
         .accessibilityLabel(Phrases.key("session:mode.label"))
@@ -105,8 +162,8 @@ struct Composer: View {
                 app.stopRun()
             } label: {
                 Image(systemName: "stop.fill")
-                    .font(.body)
-                    .padding(10)
+                    .font(.system(size: 15, weight: .semibold))
+                    .padding(11)
                     .background(Theme.danger.opacity(0.15), in: Circle())
                     .foregroundStyle(Theme.danger)
             }
@@ -116,8 +173,8 @@ struct Composer: View {
                 app.continueRun()
             } label: {
                 Image(systemName: "play.fill")
-                    .font(.body)
-                    .padding(10)
+                    .font(.system(size: 15, weight: .semibold))
+                    .padding(11)
                     .background(Theme.accent.opacity(0.15), in: Circle())
                     .foregroundStyle(Theme.accent)
             }
@@ -129,7 +186,7 @@ struct Composer: View {
             } label: {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(canSend ? Theme.accent : Color.secondary)
+                    .foregroundStyle(canSend ? Theme.accent : Color.secondary.opacity(0.5))
             }
             .disabled(!canSend)
             .accessibilityLabel(Phrases.key("session:composer.send"))

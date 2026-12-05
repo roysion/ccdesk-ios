@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 struct DeviceRef: Identifiable, Hashable {
     let id: String
@@ -107,6 +107,36 @@ struct DeviceInfo: Identifiable, Hashable {
     }
 }
 
+struct SessionStats {
+    var turns: Int = 0
+    var requests: Int = 0
+    var inputTokens: Double = 0
+    var outputTokens: Double = 0
+    var cacheReadTokens: Double = 0
+    var cacheCreationTokens: Double = 0
+    var modelMs: Double = 0
+    var ttftMs: Double?
+    var outputPerSecond: Double?
+    var costUsd: Double = 0
+    var firstRecordAt: String?
+
+    init(_ value: JSONValue) {
+        turns = value.int("turns") ?? 0
+        requests = value.int("requests") ?? 0
+        inputTokens = value.double("inputTokens") ?? 0
+        outputTokens = value.double("outputTokens") ?? 0
+        cacheReadTokens = value.double("cacheReadTokens") ?? 0
+        cacheCreationTokens = value.double("cacheCreationTokens") ?? 0
+        modelMs = value.double("modelMs") ?? 0
+        ttftMs = value.double("ttftMs")
+        outputPerSecond = value.double("outputPerSecond")
+        costUsd = value.double("costUsd") ?? 0
+        firstRecordAt = value.text("firstRecordAt")
+    }
+
+    var totalTokens: Double { inputTokens + outputTokens }
+}
+
 struct ModelOption: Identifiable, Hashable {
     let value: String
     let name: String
@@ -145,17 +175,29 @@ struct QuotaInfo: Hashable {
     static let empty = QuotaInfo(nil)
 
     /// 5 小时与每周两个窗口，按桌面端的取法。
-    var headline: [(label: String, percent: Int, resetsAt: String?)] {
-        var rows: [(label: String, percent: Int, resetsAt: String?)] = []
+    var headline: [QuotaHeadline] {
+        var rows: [QuotaHeadline] = []
         if let five = windows.first(where: { $0.name == "five_hour" }), let used = five.utilization {
-            rows.append((Phrases.key("account:quota.short.hour"), Int(used.rounded()), five.resetsAt))
+            rows.append(QuotaHeadline(id: "five", label: Phrases.key("account:quota.short.hour"),
+                                      percent: Int(used.rounded()), resetsAt: five.resetsAt))
         }
-        let weeklies = windows.filter { $0.name == "seven_day" || $0.name.hasPrefix("seven_day:") || $0.name.hasPrefix("seven_day_") }
-        if let best = weeklies.max(by: { ($0.utilization ?? -1) < ($1.utilization ?? -1) }), let used = best.utilization {
-            rows.append((Phrases.key("account:quota.short.week"), Int(used.rounded()), best.resetsAt))
+        let weeklies = windows.filter {
+            $0.name == "seven_day" || $0.name.hasPrefix("seven_day:") || $0.name.hasPrefix("seven_day_")
+        }
+        if let best = weeklies.max(by: { ($0.utilization ?? -1) < ($1.utilization ?? -1) }),
+           let used = best.utilization {
+            rows.append(QuotaHeadline(id: "week", label: Phrases.key("account:quota.short.week"),
+                                      percent: Int(used.rounded()), resetsAt: best.resetsAt))
         }
         return rows
     }
+}
+
+struct QuotaHeadline: Identifiable {
+    let id: String
+    let label: String
+    let percent: Int
+    let resetsAt: String?
 }
 
 struct BrowserInfo {

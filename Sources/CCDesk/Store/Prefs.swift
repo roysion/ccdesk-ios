@@ -57,14 +57,51 @@ struct StoredSettings: Codable {
     var deviceID: String = UUID().uuidString
     var lastSessionID: String?
     var rememberCredential: Bool = true
+    /// 界面
     var showThinking: Bool = true
+    var showToolInput: Bool = true
+    var compactTurns: Bool = true
+    var fontScale: Double = 1.0
+    /// 实时同步
+    var liveUpdates: Bool = true
+    var notifyApprovals: Bool = true
+    var notifyRuns: Bool = true
     var webPrefixHint: String = ""
     /// 浏览器访问时手工指定的 `Origin` 头；留空就用地址本身推算出来的那个。
     var originOverride: String = ""
+
+    init() {}
+
+    // 少字段也要能读：升级后旧 plist 里没有新键，不该把整份设置丢掉
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        func bool(_ key: CodingKeys, _ fallback: Bool) -> Bool {
+            (try? box.decodeIfPresent(Bool.self, forKey: key)) ?? fallback
+        }
+        func text(_ key: CodingKeys, _ fallback: String) -> String {
+            (try? box.decodeIfPresent(String.self, forKey: key)) ?? fallback
+        }
+        mode = (try? box.decodeIfPresent(ConnectionMode.self, forKey: .mode)) ?? .service
+        address = text(.address, "")
+        fingerprint = text(.fingerprint, "")
+        deviceName = text(.deviceName, "")
+        deviceID = text(.deviceID, "")
+        lastSessionID = try? box.decodeIfPresent(String.self, forKey: .lastSessionID)
+        rememberCredential = bool(.rememberCredential, true)
+        showThinking = bool(.showThinking, true)
+        showToolInput = bool(.showToolInput, true)
+        compactTurns = bool(.compactTurns, true)
+        fontScale = (try? box.decodeIfPresent(Double.self, forKey: .fontScale)) ?? 1.0
+        liveUpdates = bool(.liveUpdates, true)
+        notifyApprovals = bool(.notifyApprovals, true)
+        notifyRuns = bool(.notifyRuns, true)
+        webPrefixHint = text(.webPrefixHint, "")
+        originOverride = text(.originOverride, "")
+    }
 }
 
 /// 本机设置。用显式的 `objectWillChange` 而不是 `@Published`，这样持久化可以直接写在 `didSet` 里。
-@MainActor
+/// 不加 `@MainActor`：它只是存储，谁写都行，也让 `ObservableObject` 的协议要求保持 nonisolated。
 final class Prefs: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
 

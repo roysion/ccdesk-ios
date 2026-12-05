@@ -11,105 +11,13 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("连接") {
-                LabeledContent("服务器", value: app.prefs.value.address)
-                LabeledContent("方式", value: app.prefs.value.mode == .web ? "浏览器访问" : "服务凭据直连")
-                LabeledContent("状态", value: statusText)
-                if !app.serverVersion.isEmpty {
-                    LabeledContent("服务端版本", value: app.serverVersion)
-                }
-                LabeledContent("协议版本", value: String(app.protocolVersion))
-                if !app.adapter.isEmpty {
-                    LabeledContent("适配器", value: app.adapter)
-                }
-            }
-
-            Section("证书指纹") {
-                TextField("SHA-256 指纹", text: $fingerprint)
-                    .font(.system(.footnote, design: .monospaced))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("保存指纹并重连") {
-                    app.prefs.value.fingerprint = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
-                    reconnect()
-                }
-                if let observed = app.lastObservedFingerprint {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("服务器当前的指纹")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(NetDelegate.pretty(observed))
-                            .font(.system(.caption2, design: .monospaced))
-                            .textSelection(.enabled)
-                        Button("用这个指纹") {
-                            fingerprint = observed
-                            app.prefs.value.fingerprint = observed
-                            reconnect()
-                        }
-                        .font(.caption)
-                    }
-                }
-                Text("自签部署时，这串指纹来自服务器安装汇总或桌面客户端的连接信息。留空则按系统信任链校验。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("浏览器访问") {
-                TextField("Origin 头（可选）", text: $origin)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.system(.footnote, design: .monospaced))
-                Button("保存并重连") {
-                    app.prefs.value.originOverride = origin.trimmingCharacters(in: .whitespacesAndNewlines)
-                    reconnect()
-                }
-                Text("服务端要求 Origin 与它由 Host 算出的来源一致；经反向代理、端口映射或只填了 IP 时，这里手填真实来源。握手失败会自动改用服务凭据直连。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("这台手机") {
-                TextField("设备名称", text: $deviceName)
-                Text("服务凭据直连时，服务端会把这台手机记成一台设备（名字就是上面这个），会话列表里能看到它；它不开执行通道，会话仍在服务端或其他电脑上执行。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Button("保存名称") {
-                    app.prefs.value.deviceName = deviceName.isEmpty ? DeviceName.defaultValue : deviceName
-                }
-            }
-
-            Section(Phrases.key("account:quota.openUsage")) {
-                if app.quota.windows.isEmpty {
-                    Text(Phrases.key(app.quota.error == nil ? "account:quota.none" : "account:quota.stale"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(app.quota.windows) { window in
-                        QuotaRow(window: window)
-                    }
-                }
-            }
-
-            Section {
-                Button("断开连接") {
-                    app.disconnect()
-                }
-                Button(role: .destructive) {
-                    confirmingSignOut = true
-                } label: {
-                    Text("退出并清除凭据")
-                }
-            } footer: {
-                Text("退出会清掉这台手机上保存的服务凭据；服务端的会话与记录不受影响。")
-            }
-
-            Section("关于") {
-                LabeledContent("客户端", value: "CC Desk for iOS 1.0")
-                LabeledContent("协议", value: "cc-desk-tunnel 0.3.x")
-                Text("这是 CC Desk Tunnel 的第三方 iOS 客户端，连的是你自己部署的服务端。手机不是执行端：它操作在线电脑上已有的会话，或在服务端容器里新建会话。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+            connectionSection
+            securitySection
+            syncSection
+            appearanceSection
+            quotaSection
+            aboutSection
+            exitSection
         }
         .navigationTitle("设置")
         .toolbar {
@@ -130,6 +38,203 @@ struct SettingsView: View {
             fingerprint = app.prefs.value.fingerprint
             origin = app.prefs.value.originOverride
             deviceName = app.prefs.value.deviceName
+        }
+    }
+
+    // MARK: 连接
+
+    private var connectionSection: some View {
+        Section {
+            InfoRow(title: "服务器", value: app.prefs.value.address, mono: true)
+            InfoRow(title: "方式", value: app.prefs.value.mode == .web ? "浏览器访问" : "服务凭据直连")
+            HStack {
+                Text("状态")
+                Spacer()
+                StatusDot(tone: app.phase.isReady ? .ok : .warn)
+                Text(statusText).font(.footnote).foregroundStyle(.secondary)
+            }
+            if !app.serverVersion.isEmpty { InfoRow(title: "服务端版本", value: app.serverVersion) }
+            InfoRow(title: "协议版本", value: String(app.protocolVersion))
+            if !app.adapter.isEmpty { InfoRow(title: "适配器", value: app.adapter) }
+            Button("重新连接") {
+                Task {
+                    await app.connect(
+                        mode: app.prefs.value.mode,
+                        address: app.prefs.value.address,
+                        credential: Prefs.credential ?? "",
+                        totp: ""
+                    )
+                }
+            }
+        } header: {
+            Text("连接")
+        } footer: {
+            Text("这台手机是屏幕，不是执行端：会话在服务端或你在线的那台电脑上跑。")
+        }
+    }
+
+    // MARK: 安全
+
+    private var securitySection: some View {
+        Section {
+            TextField("证书指纹", text: $fingerprint)
+                .font(.system(.footnote, design: .monospaced))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if let observed = app.lastObservedFingerprint {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("服务器当前的指纹").font(.caption).foregroundStyle(.secondary)
+                    Text(NetDelegate.pretty(observed))
+                        .font(.system(.caption2, design: .monospaced))
+                        .textSelection(.enabled)
+                    Button("用这个指纹") {
+                        fingerprint = observed
+                        app.prefs.value.fingerprint = observed
+                        reconnect()
+                    }
+                    .font(.caption)
+                }
+            }
+            TextField("Origin 头（浏览器访问用）", text: $origin)
+                .font(.system(.footnote, design: .monospaced))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("保存并重连") {
+                app.prefs.value.fingerprint = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+                app.prefs.value.originOverride = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+                reconnect()
+            }
+        } header: {
+            Text("安全")
+        } footer: {
+            Text("自签部署填 SHA-256 指纹（冒号可有可无）。Origin 只在经代理或端口映射、自动推算不对时才需要；握手失败会自动改用直连。")
+        }
+    }
+
+    // MARK: 实时同步
+
+    private var syncSection: some View {
+        Section {
+            ForEach(app.devices) { device in
+                HStack(spacing: 8) {
+                    StatusDot(tone: device.ready ? .ok : .off)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(device.isServer ? Phrases.key("common:device.server") : device.name)
+                        Text(device.platform ?? "—")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(device.ready ? Phrases.key("nav:online") : Phrases.key("nav:offline"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+            }
+            Toggle("保持实时同步", isOn: Binding(
+                get: { app.prefs.value.liveUpdates },
+                set: { app.prefs.value.liveUpdates = $0 }
+            ))
+            Toggle("等你处理时提醒", isOn: Binding(
+                get: { app.prefs.value.notifyApprovals },
+                set: {
+                    app.prefs.value.notifyApprovals = $0
+                    Notifier.prepareIfNeeded($0)
+                }
+            ))
+            Toggle("运行结束时提醒", isOn: Binding(
+                get: { app.prefs.value.notifyRuns },
+                set: { app.prefs.value.notifyRuns = $0 }
+            ))
+        } header: {
+            Text("设备与实时同步")
+        } footer: {
+            Text("服务端会把别的电脑上的会话状态推给这里：谁在跑、谁在等你审批，列表上实时可见。提醒走系统通知，锁屏也看得到。")
+        }
+    }
+
+    // MARK: 外观
+
+    private var appearanceSection: some View {
+        Section {
+            TextField("这台手机的名字", text: $deviceName)
+                .onSubmit { app.prefs.value.deviceName = deviceName.isEmpty ? DeviceName.defaultValue : deviceName }
+            Toggle("显示思考摘要", isOn: Binding(
+                get: { app.prefs.value.showThinking },
+                set: { app.prefs.value.showThinking = $0 }
+            ))
+            Toggle("展开工具入参", isOn: Binding(
+                get: { app.prefs.value.showToolInput },
+                set: { app.prefs.value.showToolInput = $0 }
+            ))
+            Toggle("折叠中间过程", isOn: Binding(
+                get: { app.prefs.value.compactTurns },
+                set: { app.prefs.value.compactTurns = $0 }
+            ))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("字号")
+                    Spacer()
+                    Text(String(format: "%.1f×", app.prefs.value.fontScale))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Slider(value: Binding(
+                    get: { app.prefs.value.fontScale },
+                    set: { app.prefs.value.fontScale = $0 }
+                ), in: 0.9...1.3, step: 0.05)
+            }
+        } header: {
+            Text("外观")
+        } footer: {
+            Text("直连模式下服务端会把手机记成一台设备，名字就是这里填的。")
+        }
+    }
+
+    // MARK: 额度
+
+    private var quotaSection: some View {
+        Section {
+            if app.quota.windows.isEmpty {
+                Text(Phrases.key(app.quota.error == nil ? "account:quota.none" : "account:quota.stale"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(app.quota.windows) { window in
+                    QuotaRow(window: window)
+                }
+            }
+            if let error = app.quota.error {
+                Text(error).font(.caption2).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(Phrases.key("account:quota.openUsage"))
+        }
+    }
+
+    private var aboutSection: some View {
+        Section {
+            InfoRow(title: "客户端", value: "CC Desk for iOS 1.1")
+            InfoRow(title: "协议", value: "cc-desk-tunnel / 32")
+            InfoRow(title: "会话数", value: String(app.sessions.count))
+            InfoRow(title: "设备数", value: String(app.devices.count))
+        } header: {
+            Text("关于")
+        } footer: {
+            Text("第三方 iOS 客户端，连的是你自己部署的服务端。与 Anthropic 及 cc-desk-tunnel 作者无隶属关系。")
+        }
+    }
+
+    private var exitSection: some View {
+        Section {
+            Button("断开连接") { app.disconnect() }
+            Button(role: .destructive) {
+                confirmingSignOut = true
+            } label: {
+                Text("退出并清除凭据")
+            }
+        } footer: {
+            Text("退出只清掉这台手机上保存的凭据，服务端的会话与记录不受影响。")
         }
     }
 
@@ -163,17 +268,14 @@ struct QuotaRow: View {
                 Text(name)
                 Spacer()
                 if let used = window.utilization {
-                    Text("\(Int(used.rounded()))%")
-                        .foregroundStyle(tint(for: used))
+                    Text("\(Int(used.rounded()))%").foregroundStyle(tint(for: used))
                 } else {
-                    Text(Phrases.key("account:quota.noUtilization"))
-                        .foregroundStyle(.secondary)
+                    Text(Phrases.key("account:quota.noUtilization")).foregroundStyle(.secondary)
                 }
             }
             .font(.subheadline)
             if let used = window.utilization {
-                ProgressView(value: min(max(used / 100, 0), 1))
-                    .tint(tint(for: used))
+                ProgressView(value: min(max(used / 100, 0), 1)).tint(tint(for: used))
             }
             if let resets = window.resetsAt, Time.parse(resets) != nil {
                 Text(Phrases.key("account:quota.resets", ["time": Time.stamp(resets)]))
@@ -196,6 +298,75 @@ struct QuotaRow: View {
     }
 }
 
+struct SessionStatsView: View {
+    @EnvironmentObject private var app: AppModel
+    let session: SessionInfo
+
+    private var stats: SessionStats? { app.sessionStats[session.id] }
+
+    var body: some View {
+        List {
+            if let stats {
+                Section("会话") {
+                    InfoRow(title: Phrases.key("account:stat.turns"), value: String(stats.turns))
+                    InfoRow(title: Phrases.key("account:stat.requests"), value: String(stats.requests))
+                    InfoRow(title: Phrases.key("account:stat.modelTime"),
+                            value: Time.span(stats.modelMs))
+                    if let ttft = stats.ttftMs {
+                        InfoRow(title: Phrases.key("account:stat.ttft"), value: Time.span(ttft))
+                    }
+                    if let speed = stats.outputPerSecond, speed > 0 {
+                        InfoRow(title: Phrases.key("account:stat.speed"),
+                                value: String(format: "%.1f tok/s", speed))
+                    }
+                }
+                Section(Phrases.key("account:stat.tokens")) {
+                    InfoRow(title: Phrases.key("account:stat.total"),
+                            value: fmt(stats.inputTokens + stats.outputTokens))
+                    InfoRow(title: Phrases.key("session:stats.tokens") + " · 输入", value: fmt(stats.inputTokens))
+                    InfoRow(title: Phrases.key("session:stats.tokens") + " · 输出", value: fmt(stats.outputTokens))
+                    InfoRow(title: Phrases.key("account:usage.col.cacheRead"), value: fmt(stats.cacheReadTokens))
+                    InfoRow(title: Phrases.key("account:usage.col.cacheWrite"), value: fmt(stats.cacheCreationTokens))
+                    InfoRow(title: Phrases.key("account:stat.costShort"),
+                            value: String(format: "$%.2f", stats.costUsd))
+                }
+                if let first = stats.firstRecordAt {
+                    Section {
+                        Text(Phrases.key("session:stats.since", ["date": Time.stamp(first)]))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Section {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在读取…").foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle(Phrases.key("session:stats.session"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    app.refreshStats(session.id)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+        }
+        .onAppear { app.refreshStats(session.id) }
+    }
+
+    private func fmt(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return formatter.string(from: NSNumber(value: value)) ?? String(Int(value))
+    }
+}
+
 struct QuotaView: View {
     @EnvironmentObject private var app: AppModel
 
@@ -213,11 +384,6 @@ struct QuotaView: View {
                     }
                 }
             }
-            if let error = app.quota.error {
-                Section {
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
             if let measured = app.quota.measuredAt {
                 Section {
                     Text(Phrases.key("account:quota.measured", ["time": Time.stamp(measured)]))
@@ -227,5 +393,11 @@ struct QuotaView: View {
             }
         }
         .navigationTitle(Phrases.key("account:usageTitle"))
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(Phrases.key("common:close")) {}
+                    .opacity(0)
+            }
+        }
     }
 }

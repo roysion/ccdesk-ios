@@ -7,72 +7,75 @@ struct SessionListView: View {
     var onSettings: () -> Void
 
     @State private var search = ""
-
-    private enum Row: Identifiable {
-        case device(String)
-        case project(String)
-        case session(SessionInfo)
-
-        var id: String {
-            switch self {
-            case .device(let name): return "d:\(name)"
-            case .project(let name): return "p:\(name)"
-            case .session(let session): return session.id
-            }
-        }
-    }
+    @State private var renaming: SessionInfo?
+    @State private var renameText = ""
+    @State private var deleting: SessionInfo?
+    @State private var moving: SessionInfo?
 
     var body: some View {
         List {
-            if let quota = quotaLine {
+            if !app.attention.isEmpty {
                 Section {
-                    HStack {
-                        Text(Phrases.key("account:quota.used"))
-                        Spacer()
-                        Text(quota).foregroundStyle(.secondary)
+                    ForEach(attentionSessions) { session in
+                        Button { onOpen(session.id) } label: {
+                            SessionRow(session: session, attention: true)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .font(.footnote)
+                } header: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bell.badge.fill")
+                        Text("等你处理")
+                        Spacer()
+                        Text("\(app.attention.count)")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.warn)
                 }
             }
+
             ForEach(rows) { row in
                 switch row {
-                case .device(let name):
-                    Text(name)
-                        .font(.headline)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .padding(.top, 8)
+                case .device(let name, let ready):
+                    HStack(spacing: 7) {
+                        StatusDot(tone: ready ? .ok : .off)
+                        Text(name).font(.headline)
+                        Spacer()
+                        Text(ready ? Phrases.key("nav:online") : Phrases.key("nav:offline"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .padding(.top, 10)
                 case .project(let name):
                     Text(name)
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 case .session(let session):
-                    Button {
-                        onOpen(session.id)
-                    } label: {
-                        SessionRow(session: session)
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            app.delete(session)
-                        } label: {
-                            Label("删除", systemImage: "trash")
-                        }
-                    }
+                    sessionRow(session)
                 }
+            }
+
+            if app.sessions.isEmpty && app.phase.isReady {
+                EmptyHint(
+                    title: Phrases.key("nav:noSessions"),
+                    detail: "在服务端或某台在线电脑的项目里新建一个",
+                    systemImage: "bubble.left.and.bubble.right"
+                )
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $search, prompt: "搜索会话")
-        .overlay {
-            if rows.isEmpty {
-                ContentUnavailableView(
-                    app.sessions.isEmpty ? "还没有会话" : "没有匹配的会话",
-                    systemImage: "bubble.left.and.bubble.right"
-                )
+        .searchable(text: $search, prompt: Text("搜索会话或项目"))
+        .refreshable {
+            if let id = app.selectedSessionId {
+                app.open(sessionId: id)
+            } else if let first = app.sessions.first {
+                app.open(sessionId: first.id)
             }
         }
         .navigationTitle("会话")
@@ -90,107 +93,230 @@ struct SessionListView: View {
                 .accessibilityLabel("新建会话")
             }
         }
-        .refreshable {
-            if let id = app.selectedSessionId { app.open(sessionId: id) }
+        .alert(Phrases.key("session:rename.title"), isPresented: Binding(
+            get: { renaming != nil },
+            set: { if !$0 { renaming = nil } }
+        )) {
+            TextField(Phrases.key("session:rename.name"), text: $renameText)
+            Button(Phrases.key("common:cancel"), role: .cancel) { renaming = nil }
+            Button(Phrases.key("common:save")) {
+                if let session = renaming { app.rename(session, to: renameText) }
+                renaming = nil
+            }
+        }
+        .confirmationDialog(
+            Phrases.key("session:delete.question", ["title": deleting?.title ?? ""]),
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(Phrases.key("session:delete.confirm"), role: .destructive) {
+                if let session = deleting { app.delete(session) }
+                deleting = nil
+            }
+            Button(Phrases.key("common:cancel"), role: .cancel) { deleting = nil }
+        }
+        .sheet(item: $moving) { session in
+            NavigationStack {
+                MoveSessionView(session: session) { moving = nil }
+            }
         }
     }
 
-    private var quotaLine: String? {
-        let rows = app.quota.headline
-        guard !rows.isEmpty else { return nil }
-        return rows.map { "\($0.label) \($0.percent)%" }.joined(separator: " · ")
+    @ViewBuilder
+    private func sessionRow(_ session: SessionInfo) -> some View {
+        Button { onOpen(session.id) } label: {
+            SessionRow(session: session, attention: app.attention.contains(session.id))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                renameText = session.title
+                renaming = session
+            } label: {
+                Label(Phrases.key("session:action.rename"), systemImage: "pencil")
+            }
+            Button {
+                app.mute(session, muted: !session.muted)
+            } label: {
+                Label(Phrases.key(session.muted ? "nav:unmute" : "nav:mute"),
+                      systemImage: session.muted ? "bell" : "bell.slash")
+            }
+            if app.desktopCommandsAvailable {
+                Button {
+                    moving = session
+                } label: {
+                    Label(Phrases.key("session:action.move"), systemImage: "folder")
+                }
+                Button {
+                    app.fork(session)
+                } label: {
+                    Label(Phrases.key("session:action.fork"), systemImage: "arrow.triangle.branch")
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
+                deleting = session
+            } label: {
+                Label(Phrases.key("session:action.delete"), systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) {
+                deleting = session
+            } label: {
+                Label(Phrases.key("session:action.delete"), systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .leading) {
+            Button {
+                app.mute(session, muted: !session.muted)
+            } label: {
+                Label(Phrases.key(session.muted ? "nav:unmute" : "nav:mute"),
+                      systemImage: session.muted ? "bell" : "bell.slash")
+            }
+            .tint(.orange)
+        }
+    }
+
+    private var attentionSessions: [SessionInfo] {
+        app.sessions.filter { app.attention.contains($0.id) }
+    }
+
+    private enum Row: Identifiable {
+        case device(String, Bool)
+        case project(String)
+        case session(SessionInfo)
+
+        var id: String {
+            switch self {
+            case .device(let name, _): return "d:\(name)"
+            case .project(let name): return "p:\(name)"
+            case .session(let session): return session.id
+            }
+        }
     }
 
     private var rows: [Row] {
         let keyword = search.trimmingCharacters(in: .whitespaces)
         var result: [Row] = []
         for group in app.groupedSessions {
-            let projects = group.projects.filter { project in
-                keyword.isEmpty || project.sessions.contains { session in
-                    session.title.localizedCaseInsensitiveContains(keyword)
+            let matched = group.projects.compactMap { project -> (String, [SessionInfo])? in
+                let sessions = project.sessions.filter { session in
+                    keyword.isEmpty
+                        || session.title.localizedCaseInsensitiveContains(keyword)
                         || session.projectPath.localizedCaseInsensitiveContains(keyword)
-                } || project.name.localizedCaseInsensitiveContains(keyword)
-            }
-            guard !projects.isEmpty else { continue }
-            result.append(.device(group.device.isEmpty ? Phrases.key("nav:elsewhere") : group.device))
-            for project in projects {
-                if projects.count > 1 { result.append(.project(project.name)) }
-                for session in project.sessions {
-                    if keyword.isEmpty || matches(session, keyword) || project.name.localizedCaseInsensitiveContains(keyword) {
-                        result.append(.session(session))
-                    }
+                        || project.name.localizedCaseInsensitiveContains(keyword)
                 }
+                return sessions.isEmpty ? nil : (project.name, sessions)
+            }
+            guard !matched.isEmpty else { continue }
+            result.append(.device(group.device, group.ready))
+            for (name, sessions) in matched {
+                if group.projects.count > 1 { result.append(.project(name)) }
+                result.append(contentsOf: sessions.map { Row.session($0) })
             }
         }
         return result
-    }
-
-    private func matches(_ session: SessionInfo, _ keyword: String) -> Bool {
-        session.title.localizedCaseInsensitiveContains(keyword)
-            || session.projectPath.localizedCaseInsensitiveContains(keyword)
     }
 }
 
 struct SessionRow: View {
     @EnvironmentObject private var app: AppModel
     let session: SessionInfo
+    var attention = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(session.title)
-                        .font(.body)
-                        .lineLimit(2)
-                        .foregroundStyle(.primary)
-                    if session.muted {
-                        Image(systemName: "bell.slash")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(session.title)
+                    .font(.body.weight(.medium))
+                    .lineLimit(2)
+                    .foregroundStyle(.primary)
+                if session.muted {
+                    Image(systemName: "bell.slash.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
                 }
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(isWaiting ? Theme.warn : .secondary)
-                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let chip { chip }
             }
-            Spacer(minLength: 0)
-            if isRunning {
-                Circle()
-                    .fill(isWaiting ? Theme.warn : Theme.accent)
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 6)
+            HStack(spacing: 5) {
+                Text(app.projectName(session)).lineLimit(1)
+                Text("·")
+                Text(meta).lineLimit(1)
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
-        .contentShape(Rectangle())
-        .padding(.vertical, 2)
+        .rowTapArea()
+        .padding(.vertical, 3)
     }
 
-    private var run: RunRef? { session.activeRun }
-
-    private var isRunning: Bool { run.map { $0.isAtWork } ?? false }
-
-    private var isWaiting: Bool { run?.status == "awaiting_approval" }
-
-    private var subtitle: String {
-        let project = app.projectName(session)
-        var parts: [String] = [project]
-        if let run {
-            if run.surface == "terminal" {
-                parts.append(Phrases.key("session:terminal.working"))
-            } else if run.waiting == "background" {
-                parts.append(Phrases.key("nav:activity.background"))
-            } else if run.status == "awaiting_approval" {
-                parts.append(run.waiting == "question"
-                             ? Phrases.key("nav:activity.question")
-                             : Phrases.key("nav:activity.approval"))
-            } else {
-                parts.append(Phrases.key("nav:activity.running"))
-            }
-        } else {
-            parts.append(Time.ago(session.updatedAt))
+    private var chip: AnyView? {
+        if attention {
+            return AnyView(Chip(text: Phrases.key("nav:activity.approval"),
+                                systemImage: "bell.badge.fill", tint: Theme.warn))
         }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        guard let run = session.activeRun else { return nil }
+        if run.surface == "terminal" {
+            return AnyView(Chip(text: Phrases.key("session:terminal.working"),
+                                systemImage: "terminal", tint: Theme.accent))
+        }
+        if run.waiting == "background" {
+            return AnyView(Chip(text: Phrases.key("nav:activity.background"),
+                                systemImage: "clock", tint: .secondary))
+        }
+        if run.status == "awaiting_approval" {
+            let text = run.waiting == "question"
+                ? Phrases.key("nav:activity.question")
+                : Phrases.key("nav:activity.approval")
+            return AnyView(Chip(text: text, systemImage: "hand.raised.fill", tint: Theme.warn))
+        }
+        return AnyView(Chip(text: Phrases.key("nav:activity.running"),
+                            systemImage: "waveform", tint: Theme.accent))
+    }
+
+    private var meta: String {
+        if let run = session.activeRun, run.waiting != "background" {
+            return app.deviceName(session.device?.id)
+        }
+        return "\(app.deviceName(session.device?.id)) · \(Time.ago(session.updatedAt))"
+    }
+}
+
+/// 把会话移到一个项目里（可以选别的在线电脑上的项目）。
+struct MoveSessionView: View {
+    @EnvironmentObject private var app: AppModel
+    let session: SessionInfo
+    var onDone: () -> Void
+
+    var body: some View {
+        List {
+            if app.projects.isEmpty {
+                EmptyHint(title: "没有项目", detail: "项目要在桌面端添加", systemImage: "folder")
+            }
+            ForEach(app.projects) { project in
+                Button {
+                    app.move(session, to: project)
+                    onDone()
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(project.displayName).font(.body)
+                        Text("\(project.device.name) · \(project.path)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .disabled(project.path == session.projectPath && project.device.id == session.device?.id)
+            }
+        }
+        .navigationTitle(Phrases.key("session:action.move"))
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(Phrases.key("common:cancel")) { onDone() }
+            }
+        }
     }
 }
 
@@ -201,35 +327,41 @@ struct NewSessionView: View {
     @State private var title = ""
     @State private var target = ""
 
+    private var projects: [ProjectInfo] { app.projects }
+
     var body: some View {
         Form {
             Section("名称") {
                 TextField("新会话", text: $title)
             }
-            Section("在哪运行") {
-                Picker("目标", selection: $target) {
-                    Text("服务端（在服务器容器里执行）").tag("")
-                    ForEach(app.projects) { project in
+            Section {
+                Picker("运行位置", selection: $target) {
+                    Text("服务端容器").tag("")
+                    ForEach(projects) { project in
                         Text("\(project.device.name) · \(project.displayName)").tag(project.id)
                     }
                 }
-                Text("手机没有自己的项目目录，所以只能选服务端，或在某台在线电脑已有的项目里新建。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text("在哪运行")
+            } footer: {
+                Text("手机没有自己的项目目录：要么在服务端容器里跑，要么放进某台在线电脑已有的项目。")
             }
             Section {
-                Button("新建") {
-                    let project = app.projects.first { $0.id == target }
+                Button {
+                    let project = projects.first { $0.id == target }
                     app.createSession(title: title, project: project)
                     onCreated(nil)
+                } label: {
+                    Text("新建").frame(maxWidth: .infinity)
                 }
                 .disabled(!app.phase.isReady)
             }
         }
         .navigationTitle("新建会话")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { onCreated(nil) }
+                Button(Phrases.key("common:cancel")) { onCreated(nil) }
             }
         }
     }

@@ -55,6 +55,10 @@ final class AppModel: ObservableObject {
     @Published var models: [ModelOption] = []
     /// 上下文占用，来自 `native.metrics`。
     @Published var contextPercent: Int?
+    /// 需要人处理、但当前没打开的会话（别的电脑上跑到等你审批也是）。
+    @Published var attention: Set<String> = []
+    /// 一个会话的累计用量，按需向服务端要。
+    @Published var sessionStats: [String: SessionStats] = [:]
 
     var eventsBySession: [String: [SessionEvent]] = [:]
     var liveBySession: [String: LiveFragment] = [:]
@@ -68,6 +72,7 @@ final class AppModel: ObservableObject {
 
     private var historyChunks: [String: String] = [:]
     private var pending: [String: (ok: ((Frame) -> Void)?, fail: ((Frame) -> Void)?)] = [:]
+    private var notified: Set<String> = []
     private var turnCache: [String: (key: String, turns: [Turn])] = [:]
     private var reconnectAttempt = 0
     private var reconnectTask: Task<Void, Never>?
@@ -121,6 +126,14 @@ final class AppModel: ObservableObject {
     /// 服务器最近一次握手用的证书指纹。
     var lastObservedFingerprint: String? { net.lastObservedFingerprint }
 
+    /// 直连模式下才有桌面端的全套命令（分叉、移动项目等）。
+    var desktopCommandsAvailable: Bool { mode == .service }
+
+    func refreshStats(_ sessionId: String? = nil) {
+        guard let id = sessionId ?? selectedSessionId else { return }
+        send("session.stats", ["sessionId": id])
+    }
+
     func session(_ id: String) -> SessionInfo? { sessions.first { $0.id == id } }
 
     func deviceName(_ id: String?) -> String {
@@ -136,8 +149,9 @@ final class AppModel: ObservableObject {
         return (session.projectPath as NSString).lastPathComponent
     }
 
-    /// 会话按「设备 → 项目」分组。
-    var groupedSessions: [(device: String, projects: [(name: String, sessions: [SessionInfo])])] {
+    /// 会话按「设备 → 项目」分组；`ready` 表示那台电脑现在能不能执行命令。
+    var groupedSessions: [(deviceId: String, device: String, ready: Bool,
+                           projects: [(name: String, sessions: [SessionInfo])])] {
         var order: [String] = []
         var buckets: [String: [String: [SessionInfo]]] = [:]
         for session in sessions {
@@ -149,11 +163,12 @@ final class AppModel: ObservableObject {
             }
             buckets[device]?[project, default: []].append(session)
         }
-        return order.map { device in
-            let projects = (buckets[device] ?? [:])
+        return order.map { deviceId in
+            let projects = (buckets[deviceId] ?? [:])
                 .map { (name: $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
                 .sorted { ($0.sessions.first?.updatedAt ?? "") > ($1.sessions.first?.updatedAt ?? "") }
-            return (device: deviceName(device), projects: projects)
+            let ready = devices.first { $0.id == deviceId }?.ready ?? false
+            return (deviceId: deviceId, device: deviceName(deviceId), ready: ready, projects: projects)
         }
     }
 
@@ -360,6 +375,8 @@ final class AppModel: ObservableObject {
             if let id = frame.text("sessionId") { removeSession(id) }
         case "quota":
             quota = QuotaInfo(frame.raw)
+        case "session.stats":
+            if let id = frame.text("sessionId") { sessionStats[id] = SessionStats(frame.raw) }
         case "session.snapshot":
             applySnapshot(frame)
         case "session.history.part":
@@ -418,6 +435,34 @@ final class AppModel: ObservableObject {
         }
         sessions.sort { $0.updatedAt > $1.updatedAt }
         turnCache.removeValue(forKey: session.id)
+        trackAttention(session)
+    }
+
+    /// 别的电脑上跑到等你处理时，列表上要能立刻看出来（这里只标记，提醒由 `SessionAttention` 发）。
+    private func trackAttention(_ session: SessionInfo) {
+        let waiting = session.activeRun?.waiting
+        let needs = session.activeRun?.status == "awaiting_approval" && (waiting == "approval" || waiting == "question")
+        if session.id == selectedSessionId || !needs {
+            attention.remove(session.id)
+        } else {
+            attention.insert(session.id)
+            if prefs.value.notifyApprovals { notifyOnce(session) }
+        }
+    }
+
+    private func notifyOnce(_ session: SessionInfo) {
+        guard let run = session.activeRun else { return }
+        let key = "\(session.id)|\(run.id)|\(run.waiting ?? "")"
+        guard notified.insert(key).inserted else { return }
+        if notified.count > 64 { notified.removeAll() }
+        let waiting = run.waiting == "question"
+            ? Phrases.key("nav:activity.question")
+            : Phrases.key("nav:activity.approval")
+        Notifier.post(
+            title: session.title,
+            body: "\(deviceName(session.device?.id)) · \(waiting)",
+            identifier: key
+        )
     }
 
     private func removeSession(_ id: String) {
