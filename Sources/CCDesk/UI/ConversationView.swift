@@ -15,6 +15,7 @@ struct ConversationView: View {
     @State private var moving = false
     @State private var shareURL: URL?
     @State private var showTerminal = false
+    @State private var pageCount = 30
 
     private let bottomID = "bottom"
 
@@ -43,7 +44,17 @@ struct ConversationView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
-                        ForEach(turns) { turn in
+                        if turns.count > pageCount {
+                            Button {
+                                pageCount += 30
+                            } label: {
+                                Text("显示更早的 \(turns.count - pageCount) 轮")
+                                    .font(.footnote)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        ForEach(visibleTurns) { turn in
                             TurnView(turn: turn)
                         }
                         if turns.isEmpty && state.loaded {
@@ -217,14 +228,20 @@ struct ConversationView: View {
         shareURL = url
     }
 
-    /// 需要重画的信号：回合数 + 最后一段文本长度 + 已落库的最大 sequence。
+    /// 只渲染最后一段，长会话不再一次铺几千个视图。
+    private var visibleTurns: [Turn] {
+        turns.count > pageCount ? Array(turns.suffix(pageCount)) : turns
+    }
+
+    /// 需要重画的信号：版本号 + 回合数 + 最后一段文本长度 + 已落库的最大 sequence。
     private var signature: String {
+        let revision = app.revision
         var text = 0
         if let last = turns.last {
             text = last.answer?.text.count ?? 0
             for step in last.steps { for item in step.items { text += item.text.count } }
         }
-        return "\(turns.count)-\(text)-\(state.lastSequence)"
+        return "\(revision)-\(turns.count)-\(text)-\(state.lastSequence)"
     }
 }
 

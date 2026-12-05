@@ -59,6 +59,8 @@ final class AppModel: ObservableObject {
     @Published var attention: Set<String> = []
     /// 一个会话的累计用量，按需向服务端要。
     @Published var sessionStats: [String: SessionStats] = [:]
+    /// 对话内容的版本号：事件/片段到达时合并刷新，界面只认它。
+    @Published private(set) var revision = 0
     /// 正在看的终端（直连模式才有）。
     @Published var terminal: TerminalState?
     /// 服务端的文件面板能力与那条会话（一直同一个对象，换目标时重连）。
@@ -76,7 +78,7 @@ final class AppModel: ObservableObject {
     var cookie = ""
     /// 文件面板要用的一条通道密钥（`tunnel.offer` 给的）。
     var tunnelConnectionId = ""
-    var tunnelSecret = ""
+    @Published var tunnelSecret = ""
 
     private var historyChunks: [String: String] = [:]
     private var pending: [String: (ok: ((Frame) -> Void)?, fail: ((Frame) -> Void)?)] = [:]
@@ -86,6 +88,8 @@ final class AppModel: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     private var keepAliveTask: Task<Void, Never>?
     private var handshakeSent = false
+    private var dirty = false
+    private var flushTask: Task<Void, Never>?
     private var handshakeAccepted = false
     private var fallbackAttempted = false
 
@@ -283,6 +287,10 @@ final class AppModel: ObservableObject {
         quota = .empty
         selectedSessionId = nil
         everReady = false
+        filesState = nil
+        tunnelSecret = ""
+        files.close()
+        terminal = nil
     }
 
     private func socketOpened() {
@@ -538,6 +546,8 @@ final class AppModel: ObservableObject {
         state.loaded = true
         state.loadingEarlier = false
         historyBySession[session.id] = state
+        dirty = true
+        revision &+= 1
     }
 
     /// 两段事件合并：按 sequence 去重排序。
@@ -549,6 +559,21 @@ final class AppModel: ObservableObject {
             result.append(event)
         }
         return result.sorted { $0.sequence < $1.sequence }
+    }
+
+    /// 事件到达后合并成一次界面刷新（60ms 一批），避免逐字重排。
+    private func markDirty(_ sessionId: String) {
+        guard sessionId == selectedSessionId else { return }
+        dirty = true
+        guard flushTask == nil else { return }
+        flushTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            guard let self else { return }
+            self.flushTask = nil
+            guard self.dirty else { return }
+            self.dirty = false
+            self.revision &+= 1
+        }
     }
 
     private func applyEvent(_ event: SessionEvent) {
@@ -567,6 +592,7 @@ final class AppModel: ObservableObject {
         state.lastSequence = max(state.lastSequence, event.sequence)
         if state.firstSequence == 0 { state.firstSequence = event.sequence }
         historyBySession[event.sessionId] = state
+        markDirty(event.sessionId)
 
         if event.sessionId == selectedSessionId {
             if event.type == "native.capabilities", let list = event.payload.list("models") {
@@ -594,6 +620,7 @@ final class AppModel: ObservableObject {
             liveBySession[sessionId] = LiveFragment(payload: incoming, runId: runId, at: ISO.now())
         }
         turnCache.removeValue(forKey: sessionId)
+        markDirty(sessionId)
     }
 
     /// 连着上一条片段吗：同一个 messageId，或同一个工具的同一条流。
@@ -614,15 +641,18 @@ final class AppModel: ObservableObject {
 
     private func applyChunk(_ frame: Frame) {
         guard let requestId = frame.requestId else { return }
+        let last = frame.bool("last") == true
+        // 回执先发：服务端 30 秒收不到就 history_stalled，不能等服务渲染完
+        if !last {
+            net.send(object: ["type": "session.history.next", "requestId": requestId])
+        }
         historyChunks[requestId, default: ""] += frame.text("data") ?? ""
-        if frame.bool("last") == true {
+        if last {
             let text = historyChunks.removeValue(forKey: requestId) ?? ""
             if let value = JSONValue.parse(text), let messages = value.array {
                 for message in messages { handle(Frame(message)) }
             }
-        } else {
-            // 每一块都要回执，服务端才发下一块
-            net.send(object: ["type": "session.history.next", "requestId": requestId])
+            markDirty(selectedSessionId ?? "")
         }
     }
 

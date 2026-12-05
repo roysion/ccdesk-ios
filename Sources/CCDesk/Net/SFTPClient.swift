@@ -152,7 +152,7 @@ final class SFTPClient {
         }
     }
 
-    func read(_ path: String, maxBytes: Int = 8 * 1024 * 1024) async throws -> Data {
+    func read(_ path: String, maxBytes: Int = 32 * 1024 * 1024) async throws -> Data {
         let (openType, openReader) = try await request(3) { writer in       // OPEN
             writer.string(path)
             writer.uint32(0x0000_0001)                                     // SSH_FXF_READ

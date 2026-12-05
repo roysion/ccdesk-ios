@@ -1,4 +1,4 @@
-﻿import Foundation
+import Foundation
 
 struct FilesState {
     var server: Bool
@@ -18,6 +18,9 @@ struct FilesState {
 }
 
 /// 文件面板的一条会话：一条 WebSocket（`files.attach`）+ 它上面的 SSH + SFTP。
+///
+/// 顺序必须是：连上 → 发 `files.attach` → 等 SSH 握手完（`onReady`）→ 设 `env` 目标 → 开 `sftp` → 列目录。
+/// 之前把「设目标」放在握手前面，写进一个还没连上的 socket，于是报 `Socket 未连接`。
 @MainActor
 final class FilesSession: ObservableObject {
     enum Stage: String {
@@ -47,26 +50,31 @@ final class FilesSession: ObservableObject {
     private var socket: RawSocket?
     private var ssh: SSHClient?
     private var sftp: SFTPClient?
-    private var delegate: NetDelegate?
+    private var pending: (url: URL, connectionId: String, secret: String, pin: String?, target: String)?
+    private var beginning = false
 
     var canGoUp: Bool { path != "/" && !path.isEmpty }
 
-    func connect(url: URL, connectionId: String, secret: String, delegate: NetDelegate) {
+    // MARK: 连接
+
+    func start(url: URL, connectionId: String, secret: String, pin: String?, target: String) {
         close()
-        self.delegate = delegate
+        pending = (url, connectionId, secret, pin, target)
+        self.target = target
         stage = .connecting
         error = nil
         log = []
-        let raw = RawSocket(delegate: delegate)
+
+        let raw = RawSocket(pin: pin)
         socket = raw
         raw.onOpened = { [weak self] in
-            // 首帧必须是 files.attach，之后这条连接上就是裸字节
+            guard let self, let pending = self.pending else { return }
             raw.send(text: Self.json([
                 "type": "files.attach",
-                "connectionId": connectionId,
-                "secret": secret,
+                "connectionId": pending.connectionId,
+                "secret": pending.secret,
             ]))
-            self?.startSSH()
+            self.beginSSH(over: raw)
         }
         raw.onBytes = { [weak self] data in
             self?.ssh?.receive(data)
@@ -74,45 +82,49 @@ final class FilesSession: ObservableObject {
         raw.onClosed = { [weak self] code, reason in
             guard let self else { return }
             if self.stage != .failed {
-                self.fail("连接断开（\(code)）\(reason)")
+                self.fail(reason.isEmpty ? "连接断开（\(code)）" : "连接断开（\(code)）\(reason)")
             }
         }
         raw.open(url)
     }
 
-    private func startSSH() {
+    private func beginSSH(over raw: RawSocket) {
         stage = .handshake
-        let client = SSHClient(sink: { [weak self] data in
-            self?.socket?.send(data)
+        let client = SSHClient(sink: { [weak raw] data in
+            raw?.send(data)
         })
         ssh = client
         client.onLog = { [weak self] text in
-            self?.log.append(text)
-            if self?.log.count ?? 0 > 40 { self?.log.removeFirst() }
+            guard let self else { return }
+            self.log.append(text)
+            if self.log.count > 60 { self.log.removeFirst() }
         }
         client.onClose = { [weak self] reason in
-            self?.fail(reason)
+            guard let self else { return }
+            if self.stage != .failed { self.fail(reason) }
         }
         client.onBytes = { [weak self] data in
             self?.sftp?.receive(data)
         }
-        let sftpClient = SFTPClient(send: { [weak client] bytes in
+        client.onReady = { [weak self] in
+            Task { @MainActor in await self?.beginSFTP() }
+        }
+        sftp = SFTPClient(send: { [weak client] bytes in
             client?.send(data: bytes)
         })
-        sftp = sftpClient
     }
 
-    /// SSH 与 SFTP 就绪后再列目录。
-    func open(target targetID: String) async {
-        guard let ssh, let sftp else { return }
+    /// SSH 握手完成后：设目标 → 开 sftp → 列一次目录。
+    private func beginSFTP() async {
+        guard !beginning, let ssh, let sftp, let pending else { return }
+        beginning = true
+        defer { beginning = false }
+        stage = .listing
         busy = true
         defer { busy = false }
         do {
-            if !sftp.ready {
-                try await ssh.requestSFTP(target: targetID)
-                try await sftp.start()
-            }
-            self.target = targetID
+            try await ssh.requestSFTP(target: pending.target)
+            try await sftp.start()
             let root = try await sftp.realpath(".")
             path = root
             entries = try await sftp.list(root)
@@ -123,8 +135,10 @@ final class FilesSession: ObservableObject {
         }
     }
 
+    // MARK: 目录操作
+
     func list(_ newPath: String) async {
-        guard let sftp else { return }
+        guard let sftp, sftp.ready else { return }
         busy = true
         defer { busy = false }
         do {
@@ -147,8 +161,14 @@ final class FilesSession: ObservableObject {
         Task { await list(path) }
     }
 
+    func switchTarget(_ newTarget: String) {
+        guard let pending else { return }
+        start(url: pending.url, connectionId: pending.connectionId,
+              secret: pending.secret, pin: pending.pin, target: newTarget)
+    }
+
     func download(_ entry: SFTPEntry) async -> URL? {
-        guard let sftp else { return nil }
+        guard let sftp, sftp.ready else { return nil }
         downloading = entry.name
         defer { downloading = nil }
         do {
@@ -171,14 +191,6 @@ final class FilesSession: ObservableObject {
         stage = .idle
         entries = []
         path = ""
-    }
-
-    /// 换一个目标：同一条会话对象，重新连一遍（视图因此不用换对象）。
-    func reset() {
-        close()
-        sftp = nil
-        error = nil
-        log = []
         busy = false
         downloading = nil
     }
@@ -186,6 +198,7 @@ final class FilesSession: ObservableObject {
     private func fail(_ text: String) {
         stage = .failed
         error = text
+        busy = false
     }
 
     private static func json(_ body: [String: Any]) -> String {

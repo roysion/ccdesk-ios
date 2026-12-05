@@ -13,12 +13,27 @@ extension AppModel {
         prefs.value.lastSessionID = sessionId
         attention.remove(sessionId)
         let state = history(sessionId)
-        send("session.subscribe", [
-            "sessionId": sessionId,
-            "afterSequence": state.lastSequence,
-        ])
+        subscribe(sessionId, after: state.lastSequence, retries: 1)
         refreshStats(sessionId)
         refreshModels()
+    }
+
+    /// 订阅历史；`history_stalled` 这类失败自动再来一次（多半是回执慢或断了一下）。
+    private func subscribe(_ sessionId: String, after: Int, retries: Int) {
+        send("session.subscribe", [
+            "sessionId": sessionId,
+            "afterSequence": after,
+        ], onFail: { [weak self] frame in
+            Task { @MainActor in
+                guard let self else { return }
+                let code = frame.text("code") ?? ""
+                if retries > 0, code == "history_stalled" || code == "history_cancelled" {
+                    self.subscribe(sessionId, after: after, retries: retries - 1)
+                } else {
+                    self.notice = frame.text("phrase") ?? frame.text("message") ?? code
+                }
+            }
+        })
     }
 
     func loadEarlier() {
@@ -37,6 +52,10 @@ extension AppModel {
     // MARK: 发消息
 
     func sendMessage(_ text: String) {
+        guard phase.isReady else {
+            notice = "连接断了，先重连再发。"
+            return
+        }
         guard let id = selectedSessionId else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 16_000 else { return }
@@ -342,9 +361,8 @@ extension AppModel {
             notice = "文件面板要用「服务凭据直连」方式，并且服务端要支持（0.3.17 起）。"
             return
         }
-        files.reset()
-        files.connect(url: url, connectionId: tunnelConnectionId, secret: tunnelSecret, delegate: net.delegate)
-        Task { await files.open(target: target) }
+        files.start(url: url, connectionId: tunnelConnectionId, secret: tunnelSecret,
+                    pin: net.delegate.pin, target: target)
     }
 
     func closeFiles() {

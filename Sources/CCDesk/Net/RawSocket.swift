@@ -1,20 +1,21 @@
 import Foundation
 
 /// 二进制 WebSocket：文件面板那条连接上跑的是裸字节（SSH），不是 JSON。
+/// 每条连接自带一个 TLS 代理：证书固定按这条连接算，回调不会和控制连接串。
 @MainActor
 final class RawSocket: NSObject {
     private var session: URLSession!
     private var task: URLSessionWebSocketTask?
     private var closing = false
-    private let delegate: NetDelegate
+    private let delegate = NetDelegate()
 
     var onBytes: ((Data) -> Void)?
     var onOpened: (() -> Void)?
     var onClosed: ((Int, String) -> Void)?
 
-    init(delegate: NetDelegate) {
-        self.delegate = delegate
+    init(pin: String?) {
         super.init()
+        delegate.pin = pin
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 20
         configuration.waitsForConnectivity = false
@@ -22,7 +23,6 @@ final class RawSocket: NSObject {
     }
 
     func open(_ url: URL) {
-        close()
         closing = false
         delegate.onWebSocketOpen = { [weak self] in
             Task { @MainActor in self?.onOpened?() }

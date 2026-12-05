@@ -1,4 +1,4 @@
-import Combine
+﻿import Combine
 import Foundation
 import Security
 
@@ -57,6 +57,7 @@ struct StoredSettings: Codable {
     var deviceID: String = UUID().uuidString
     var lastSessionID: String?
     var rememberCredential: Bool = true
+    var autoConnect: Bool = true
     /// 界面
     var showThinking: Bool = true
     var showToolInput: Bool = true
@@ -88,6 +89,7 @@ struct StoredSettings: Codable {
         deviceID = text(.deviceID, "")
         lastSessionID = try? box.decodeIfPresent(String.self, forKey: .lastSessionID)
         rememberCredential = bool(.rememberCredential, true)
+        autoConnect = bool(.autoConnect, true)
         showThinking = bool(.showThinking, true)
         showToolInput = bool(.showToolInput, true)
         compactTurns = bool(.compactTurns, true)

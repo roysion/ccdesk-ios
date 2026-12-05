@@ -123,6 +123,8 @@ final class SSHClient {
     var onLog: ((String) -> Void)?
     var onBytes: ((Data) -> Void)?
     var onClose: ((String) -> Void)?
+    /// 传输层握手完成（已登录、通道已开）：可以设目标、开子系统了。
+    var onReady: (() -> Void)?
 
     private let sink: (Data) -> Void
     private var buffer: [UInt8] = []
@@ -408,6 +410,7 @@ final class SSHClient {
         sendWindow = remoteWindow
         sendPacket = min(max(1, remotePacket), 32 * 1024)
         note("通道已打开")
+        onReady?()
     }
 
     /// 设目标（`server` 或某台设备的 ID），再开 sftp 子系统。

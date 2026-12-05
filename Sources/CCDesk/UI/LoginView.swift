@@ -16,6 +16,7 @@ struct LoginView: View {
     @State private var probe: String?
     @State private var error: String?
     @FocusState private var focused: Field?
+    @State private var autoTried = false
 
     private enum Field: Hashable { case address, credential, totp }
 
@@ -35,7 +36,10 @@ struct LoginView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear(perform: load)
+            .onAppear {
+                load()
+                autoConnectIfPossible()
+            }
         }
     }
 
@@ -208,6 +212,15 @@ struct LoginView: View {
         if origin.isEmpty { origin = app.prefs.value.originOverride }
         if credential.isEmpty, let saved = Prefs.credential { credential = saved }
         mode = app.prefs.value.mode
+    }
+
+    /// 有地址、有凭据、开了自动连接，就直接连，不让用户再点一次。
+    private func autoConnectIfPossible() {
+        guard !autoTried, app.prefs.value.autoConnect, app.phase == .idle else { return }
+        guard !app.prefs.value.address.isEmpty, let saved = Prefs.credential, !saved.isEmpty else { return }
+        autoTried = true
+        credential = saved
+        Task { await submit() }
     }
 
     private func runProbe() async {
