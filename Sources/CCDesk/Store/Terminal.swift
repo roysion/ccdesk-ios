@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 /// 一条终端：服务端把 PTY 的原始字节以文本帧发来，这里只做最小清洗（去掉控制序列），
 /// 够用来看 `ls`、`cat`、`base64` 的输出；不是完整的终端模拟器。
@@ -21,7 +21,7 @@ enum TerminalText {
     static func clean(_ input: String) -> String {
         var out = String()
         out.reserveCapacity(input.count)
-        var iterator = Array(input.unicodeScalars)
+        let iterator = Array(input.unicodeScalars)
         var index = 0
         while index < iterator.count {
             let scalar = iterator[index]

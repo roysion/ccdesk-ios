@@ -119,10 +119,27 @@ bash scripts/build-ipa.sh          # 产出 out/CCDesk-unsigned.ipa
 - 设备上下线、执行通道就绪：`devices` 帧推送，设置里的设备列表实时更新
 - 断线自动重连（指数退避），回到前台自动补连；重连后按 `afterSequence` 续订，不漏事件
 
+## 文件面板（直连模式）
+
+会话列表右上角的文件夹图标打开它：服务端的文件，以及每台在线电脑上的文件，都能列目录、进子目录、点开下载再发给别人。
+
+实现走的是服务端给桌面客户端的那条路，没有另开接口：
+
+```text
+auth{tunnel:true}          → tunnel.offer{connectionId, secret}
+ready.files                → 服务端数据目录、home、有没有 sftp-server、有没有 Landlock
+第二条 WSS → files.attach{connectionId, secret}
+  └─ 这条连接上跑 SSH 客户端（curve25519-sha256 + aes128-gcm@openssh.com，`none` 登录）
+       session → env CC_DESK_TUNNEL_FILES=server|<设备ID> → subsystem sftp
+         └─ SFTP v3：REALPATH / OPENDIR / READDIR / OPEN / READ / CLOSE
+```
+
+下载到临时目录后走系统分享面板存进「文件」App。`ready.files.server` 为 false（0.3.17 前的镜像没有 sftp-server）时，
+服务端自己的文件看不到了，但其他电脑的文件照旧。
+
 ## 做不到（因为手机不是执行端，也因为服务端的浏览器权限就是这样）
 
-> 文件面板（SFTP）仍然没有：它要走执行通道里的一条 SSH 连接（`files.attach` + SFTP v3），
-> 客户端侧需要自己实现 SSH 传输层。手机上的替代路径就是上面的终端 + 保存输出。
+
 
 - 终端（`terminal.open` 属于桌面/ccdt 的能力，浏览器连接会被断开）
 - 文件面板（走 SFTP，需要执行通道）

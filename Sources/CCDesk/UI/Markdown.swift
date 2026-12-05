@@ -53,10 +53,8 @@ enum MarkdownRenderer {
         let base: NSAttributedString
         if monospaced {
             base = NSAttributedString(string: text)
-        } else if let converted = try? NSAttributedString(MarkdownRenderer.inline(text)) {
-            base = converted
         } else {
-            base = NSAttributedString(string: text)
+            base = NSAttributedString(MarkdownRenderer.inline(text))
         }
         let pointSize = UIFont.preferredFont(forTextStyle: style).pointSize * TextScale.factor
         let font = monospaced
