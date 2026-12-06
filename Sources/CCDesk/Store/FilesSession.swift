@@ -133,6 +133,7 @@ final class FilesSession: ObservableObject {
             guard let self else { return }
             self.log.append(text)
             if self.log.count > 60 { self.log.removeFirst() }
+            Diagnostics.shared.note("SSH：\(text)")
         }
         client.onClose = { [weak self] reason in
             guard let self else { return }

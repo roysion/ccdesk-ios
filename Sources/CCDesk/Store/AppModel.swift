@@ -634,6 +634,10 @@ final class AppModel: ObservableObject {
         state.loadingEarlier = false
         historyBySession[session.id] = state
         historyBusy.remove(session.id)
+        if mode == "prepend", incoming.isEmpty, !state.hasEarlier {
+            Diagnostics.shared.note("翻页结果为空，服务端说没有更早的了")
+            notice = "没有更早的记录了。"
+        }
         if list.isEmpty, state.hasEarlier, state.firstSequence > 1 {
             Diagnostics.shared.note("快照是空的，自动向前翻页 \(session.id.prefix(8))")
             send("session.history", [

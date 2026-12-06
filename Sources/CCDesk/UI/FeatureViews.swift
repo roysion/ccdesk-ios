@@ -305,6 +305,7 @@ struct CliSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var local: [String: Bool] = [:]
     @State private var loaded = false
+    @State private var ttl = "5m"
 
     var body: some View {
         NavigationStack {
@@ -322,14 +323,14 @@ struct CliSettingsView: View {
                     Text("这些是服务端 Claude Code 自己的设置，改了会影响那里所有的会话。")
                 }
                 Section("提示缓存") {
-                    Picker("缓存时长", selection: Binding(
-                        get: { app.cliSettings.text("promptCacheTtl") ?? "5m" },
-                        set: { app.updateCliSetting("promptCacheTtl", $0) }
-                    )) {
+                    Picker("缓存时长", selection: $ttl) {
                         Text("5 分钟").tag("5m")
                         Text("1 小时").tag("1h")
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: ttl) { _, value in
+                        app.updateCliSetting("promptCacheTtl", value)
+                    }
                 }
             }
             .navigationTitle("Claude Code 设置")
@@ -350,6 +351,7 @@ struct CliSettingsView: View {
     }
 
     private func seed() {
+        if let value = app.cliSettings.text("promptCacheTtl") { ttl = value }
         guard let values = app.cliSettings.object else { return }
         var seeded: [String: Bool] = [:]
         for (key, value) in values { seeded[key] = value.boolean ?? false }

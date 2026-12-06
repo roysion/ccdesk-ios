@@ -68,6 +68,7 @@ extension AppModel {
         guard state.hasEarlier, !state.loadingEarlier else { return }
         state.loadingEarlier = true
         historyBySession[id] = state
+        Diagnostics.shared.note("翻页 \(id.prefix(8)) before=\(max(1, state.firstSequence)) after=\(state.lastSequence)")
         send("session.history", [
             "sessionId": id,
             "beforeSequence": max(1, state.firstSequence),
