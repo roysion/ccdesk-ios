@@ -52,6 +52,7 @@ final class FilesSession: ObservableObject {
     @Published private(set) var log: [String] = []
     @Published private(set) var target = "server"
     @Published private(set) var downloading: String?
+    @Published private(set) var zipping = false
 
     private var socket: RawSocket?
     private var ssh: SSHClient?
@@ -270,6 +271,37 @@ final class FilesSession: ObservableObject {
         log = []
         beginning = false
         stage = .idle
+    }
+
+    /// 把当前目录里的文件下载下来，在手机上打成一个 zip。
+    func zipDirectory(maxFiles: Int = 300, maxBytes: Int = 60 * 1024 * 1024) async -> URL? {
+        guard let sftp, sftp.ready, !path.isEmpty else { return nil }
+        zipping = true
+        defer { zipping = false }
+        var files: [ZipWriter.Entry] = []
+        var total = 0
+        for entry in entries where !entry.isDirectory {
+            if files.count >= maxFiles || total >= maxBytes { break }
+            guard let data = try? await sftp.read(entry.path, maxBytes: maxBytes) else { continue }
+            total += data.count
+            files.append(ZipWriter.Entry(name: entry.name, data: data,
+                                         modified: entry.modified ?? Date()))
+        }
+        guard !files.isEmpty else {
+            error = "这个目录里没有可打包的文件。"
+            return nil
+        }
+        let base = path.split(separator: "/").last.map(String.init) ?? "files"
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(base)
+            .appendingPathExtension("zip")
+        do {
+            try ZipWriter.write(files, to: url)
+            return url
+        } catch {
+            self.error = error.localizedDescription
+            return nil
+        }
     }
 
     func close() {

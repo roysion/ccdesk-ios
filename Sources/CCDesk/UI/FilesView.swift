@@ -45,6 +45,14 @@ struct FilesView: View {
                             Label("回到主目录", systemImage: "house")
                         }
                         Button {
+                            Task {
+                                if let url = await session.zipDirectory() { shareURL = url }
+                            }
+                        } label: {
+                            Label(session.zipping ? "正在打包…" : "打包成 zip", systemImage: "archivebox")
+                        }
+                        .disabled(session.zipping || session.entries.isEmpty)
+                        Button {
                             showLog = true
                         } label: {
                             Label("握手日志", systemImage: "text.alignleft")

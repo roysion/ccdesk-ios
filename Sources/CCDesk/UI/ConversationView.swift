@@ -17,6 +17,7 @@ struct ConversationView: View {
     @State private var showTerminal = false
     @State private var showFiles = false
     @State private var pageCount = 30
+    @State private var chunk = 30
 
     private let bottomID = "bottom"
 
@@ -130,6 +131,7 @@ struct ConversationView: View {
                     .padding(.bottom, 12)
                 }
                 .scrollDismissesKeyboard(.immediately)
+                .refreshable { await loadOlder() }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 14).onChanged { value in
                         if value.translation.height > 24 { follow = false }
@@ -143,6 +145,17 @@ struct ConversationView: View {
                     follow = true
                     app.open(sessionId: sessionId)
                     proxy.scrollTo(bottomID, anchor: .bottom)
+                }
+                .overlay(alignment: .trailing) {
+                    if turns.count > 4 {
+                        ScrollIndexBar(turns: turns) { index in
+                            let target = visibleTurns[min(index, visibleTurns.count - 1)]
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                proxy.scrollTo(target.id, anchor: .top)
+                            }
+                        }
+                        .frame(width: 34)
+                    }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !follow {
@@ -162,6 +175,16 @@ struct ConversationView: View {
                     }
                 }
             }
+    }
+
+    /// 下拉：先把手上的回合多显示一批，手上没有了才向服务端要更早的。
+    private func loadOlder() async {
+        if pageCount < turns.count {
+            pageCount += chunk
+            return
+        }
+        app.loadEarlier()
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
     }
 
     private func export(includeWork: Bool) {
@@ -202,6 +225,21 @@ struct ConversationView: View {
     @ViewBuilder
     private var menuTools: some View {
         if let session {
+            Menu {
+                ForEach([20, 30, 50, 100], id: \.self) { size in
+                    Button {
+                        chunk = size
+                    } label: {
+                        if chunk == size {
+                            Label("每次 \(size) 轮", systemImage: "checkmark")
+                        } else {
+                            Text("每次 \(size) 轮")
+                        }
+                    }
+                }
+            } label: {
+                Label("下拉时载入", systemImage: "arrow.up.arrow.down")
+            }
             Button { app.openFiles(for: session); showFiles = true } label: {
                 Label("文件", systemImage: "folder")
             }
@@ -551,5 +589,88 @@ struct UserBubble: View {
                 }
             }
         }
+    }
+}
+
+/// 右侧细条：按住拖动按比例跳到某一轮，浮出该轮提问的预览。
+struct ScrollIndexBar: View {
+    let turns: [Turn]
+    var onSeek: (Int) -> Void
+
+    @State private var index: Int?
+    @State private var lastFired = -1
+
+    var body: some View {
+        GeometryReader { geometry in
+            let height = max(1, geometry.size.height)
+            ZStack(alignment: .trailing) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.15))
+                    .frame(width: 3)
+                Capsule()
+                    .fill(Theme.accent.opacity(0.75))
+                    .frame(width: 3, height: max(28, height / CGFloat(max(1, turns.count)) * 3))
+                    .offset(y: thumb(height))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let ratio = min(max(0, value.location.y / height), 0.999)
+                        let target = min(turns.count - 1, Int(ratio * CGFloat(turns.count)))
+                        index = target
+                        if target != lastFired {
+                            lastFired = target
+                            onSeek(target)
+                        }
+                    }
+                    .onEnded { _ in
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_400_000_000)
+                            index = nil
+                            lastFired = -1
+                        }
+                    }
+            )
+            .overlay(alignment: .topTrailing) {
+                if let index, index < turns.count {
+                    preview(for: turns[index])
+                        .offset(y: max(0, min(height - 60, height * CGFloat(index) / CGFloat(max(1, turns.count)))))
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    private func thumb(_ height: CGFloat) -> CGFloat {
+        guard !turns.isEmpty else { return 0 }
+        let ratio = CGFloat(index ?? 0) / CGFloat(max(1, turns.count))
+        return max(0, min(height - 30, height * ratio))
+    }
+
+    private func preview(for turn: Turn) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(turnTime(turn))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(question(turn))
+                .font(.caption2)
+                .lineLimit(3)
+        }
+        .padding(8)
+        .frame(width: 190, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .offset(x: -190)
+    }
+
+    private func question(_ turn: Turn) -> String {
+        if let text = turn.question?.text, !text.isEmpty { return text }
+        if let answer = turn.answer?.text, !answer.isEmpty { return String(answer.prefix(80)) }
+        return "第 \(turns.firstIndex(where: { $0.id == turn.id }).map { $0 + 1 } ?? 1) 轮"
+    }
+
+    private func turnTime(_ turn: Turn) -> String {
+        turn.endedAt != nil ? Time.stamp(turn.startedAt) : "进行中"
     }
 }
