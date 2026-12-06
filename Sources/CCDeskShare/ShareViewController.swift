@@ -1,4 +1,4 @@
-import UIKit
+﻿import UIKit
 import UniformTypeIdentifiers
 
 /// 从别的 App 分享一段文字/链接过来：转成 `ccdesk://send?text=` 交给主 App。
@@ -15,7 +15,7 @@ final class ShareViewController: UIViewController {
             return
         }
         let providers = items.flatMap { $0.attachments ?? [] }
-        guard !providers.isEmpty else { complete() }
+        guard !providers.isEmpty else { complete(); return }
         var collected: String = ""
         let group = DispatchGroup()
         for provider in providers {
