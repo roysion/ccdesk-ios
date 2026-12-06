@@ -148,6 +148,8 @@ final class FilesSession: ObservableObject {
         sftp = SFTPClient(send: { [weak client] bytes in
             client?.send(data: bytes)
         })
+        // 先把版本行发出去，不等服务端 banner（attach 已经接受，这一步一定在 SSH 会话里）
+        ssh?.sendIdentification()
     }
 
     /// SSH 握手完成后：设目标 → 开 sftp → 列一次目录。

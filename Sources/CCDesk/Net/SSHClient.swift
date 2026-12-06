@@ -133,6 +133,8 @@ final class SSHClient {
     private var inbound: GCMState?
     private var outbound: GCMState?
     private var sessionID: [UInt8] = []
+    private var identSent = false
+    private var bytesSeen = 0
     private var clientIdent: [UInt8] = []
     private var serverIdent: [UInt8] = []
 
@@ -159,6 +161,10 @@ final class SSHClient {
     // MARK: 收字节
 
     func receive(_ data: Data) {
+        if bytesSeen == 0, let head = String(data: data.prefix(40), encoding: .utf8) {
+            note("收到 \(data.count)B「\(head.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n"))」")
+        }
+        bytesSeen += data.count
         buffer.append(contentsOf: [UInt8](data))
         do {
             try drain()
@@ -274,12 +280,20 @@ final class SSHClient {
 
     // MARK: 握手
 
-    private func startKeyExchange() throws {
-        stage = .kex
+    /// 先把 ident 发出去：RFC 允许我们先报版本，不必等服务器。
+    func sendIdentification() {
+        guard !identSent else { return }
+        identSent = true
         clientIdent = Array("SSH-2.0-CCDesk_1.0".utf8)
         var ident = clientIdent
         ident.append(contentsOf: [0x0D, 0x0A])
         sink(Data(ident))
+        note("已发送 ident")
+    }
+
+    private func startKeyExchange() throws {
+        stage = .kex
+        sendIdentification()
 
         var kex = ByteWriter()
         kex.byte(20)
