@@ -69,11 +69,18 @@ extension AppModel {
         state.loadingEarlier = true
         historyBySession[id] = state
         Diagnostics.shared.note("翻页 \(id.prefix(8)) before=\(max(1, state.firstSequence)) after=\(state.lastSequence)")
+        // afterSequence 是这一页的「下界」（服务端叫 lower），不是「我已经有的游标」。
+        // 传 lastSequence 会变成 sequence > last AND sequence < first，永远是空集。
         send("session.history", [
             "sessionId": id,
             "beforeSequence": max(1, state.firstSequence),
-            "afterSequence": state.lastSequence,
-        ])
+            "afterSequence": 0,
+        ], onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.historyBySession[id]?.loadingEarlier = false
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+            }
+        })
     }
 
     // MARK: 发消息

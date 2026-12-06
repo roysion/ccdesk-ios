@@ -643,7 +643,7 @@ final class AppModel: ObservableObject {
             send("session.history", [
                 "sessionId": session.id,
                 "beforeSequence": max(1, state.firstSequence),
-                "afterSequence": state.lastSequence,
+                "afterSequence": 0,
             ])
         }
         Diagnostics.shared.note("快照 \(session.id.prefix(8)) mode=\(mode) events=\(incoming.count) first=\(state.firstSequence) last=\(state.lastSequence) 更早=\(state.hasEarlier ? 1 : 0) 库里=\(list.count)")
