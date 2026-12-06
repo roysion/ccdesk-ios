@@ -179,11 +179,18 @@ final class FilesSession: ObservableObject {
                     candidates.append(slashDrive.uppercased() + rest)
                 }
                 for candidate in candidates {
-                    if let resolved = try? await sftp.realpath(candidate), !resolved.isEmpty {
-                        start = Self.normalise(resolved)
-                        break
+                    // 用「能不能列出文件」验证，而不是 realpath：MSYS 的 realpath 会把 d: 当成 C:\d
+                    if let listed = try? await sftp.list(candidate) {
+                        entries = listed
+                        path = candidate
+                        stage = .ready
+                        error = nil
+                        busy = false
+                        Diagnostics.shared.note("文件：路径 \(candidate) 可用，\(listed.count) 项")
+                        return
                     }
                 }
+                Diagnostics.shared.note("文件：全部候选都列不出内容：\(wanted)")
             }
             path = start
             entries = try await sftp.list(start)
