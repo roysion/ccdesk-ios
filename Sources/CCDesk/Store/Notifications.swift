@@ -86,16 +86,21 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
 
     func request(_ session: SessionInfo, run: RunRef, approvalId: String, question: Bool) {
         let content = UNMutableNotificationContent()
-        content.title = session.title
-        content.body = question ? "Claude 在等你回答" : "Claude 在等你审批"
+        let title: String = session.title
+        content.title = title
+        if question {
+            content.body = "Claude 在等你回答"
+        } else {
+            content.body = "Claude 在等你审批"
+        }
         content.categoryIdentifier = "ccdesk.approval"
-        content.userInfo = [
-            "sessionId": session.id,
-            "runId": run.id,
-            "approvalId": approvalId,
-        ]
-        let request = UNNotificationRequest(identifier: "approval-\(approvalId)",
-                                            content: content, trigger: nil)
+        var info: [String: String] = [:]
+        info["sessionId"] = session.id
+        info["runId"] = run.id
+        info["approvalId"] = approvalId
+        content.userInfo = info
+        let identifier: String = "approval-" + approvalId
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 
