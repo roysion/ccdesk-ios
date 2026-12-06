@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 /// 二进制 WebSocket：文件面板那条连接上跑的是裸字节（SSH），不是 JSON。
 /// 每条连接自带一个 TLS 代理：证书固定按这条连接算，回调不会和控制连接串。
@@ -47,9 +47,10 @@ final class RawSocket: NSObject {
         task.send(.data(data)) { _ in }
     }
 
-    func send(text: String) {
-        guard let task, let data = text.data(using: .utf8) else { return }
-        task.send(.data(data)) { _ in }
+    /// 文本帧：服务端只接受文本帧来解析 `files.attach`，二进制会被判成 invalid_json 并 4002 关掉。
+    func sendText(_ text: String) {
+        guard let task else { return }
+        task.send(.string(text)) { _ in }
     }
 
     func close() {

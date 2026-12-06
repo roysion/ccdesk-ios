@@ -80,8 +80,9 @@ final class FilesSession: ObservableObject {
                 "connectionId": pending.connectionId,
                 "secret": pending.secret,
             ])
-            self.log.append("通道已开，发 files.attach（connectionId \(pending.connectionId.prefix(8))…，密钥 \(pending.secret.count) 字符）")
-            raw.send(text: payload)
+            self.log.append("通道已开，发 files.attach（connectionId \(pending.connectionId.prefix(8))…，密钥 \(pending.secret.count) 字符，文本帧）")
+            Diagnostics.shared.note("文件：发 attach")
+            raw.sendText(payload)
             self.beginSSH(over: raw)
         }
         raw.onBytes = { [weak self] data in
@@ -90,6 +91,7 @@ final class FilesSession: ObservableObject {
         raw.onClosed = { [weak self] code, reason in
             guard let self else { return }
             self.log.append("通道关闭：\(code) \(reason)")
+            Diagnostics.shared.note("文件：关闭 \(code) \(reason)")
             if self.stage != .failed {
                 let hint: String
                 switch code {

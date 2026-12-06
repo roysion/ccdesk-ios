@@ -9,10 +9,12 @@ struct TerminalState {
     var alive = false
     var exitCode: Int?
     var requested = false
+    let screen = TerminalScreen()
 
     mutating func append(_ chunk: String, limit: Int = 200_000) {
         text += TerminalText.clean(chunk)
         if text.count > limit { text = String(text.suffix(limit)) }
+        screen.feed(chunk)
     }
 }
 

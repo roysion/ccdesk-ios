@@ -163,6 +163,17 @@ final class AppModel: ObservableObject {
         historyBusy.contains(sessionId)
     }
 
+    /// 订阅了却迟迟没有快照：丢掉本地游标，从头再订一次。
+    func armHistoryTimeout(_ sessionId: String) {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self else { return }
+            guard self.historyBusy.contains(sessionId) else { return }
+            Diagnostics.shared.note("⚠︎ 4 秒没有快照，强制重订 \(sessionId.prefix(8))")
+            self.forceResubscribe(sessionId)
+        }
+    }
+
     var activeSession: SessionInfo? {
         guard let selected = selectedSessionId else { return nil }
         return sessions.first { $0.id == selected }
@@ -428,6 +439,10 @@ final class AppModel: ObservableObject {
     // MARK: - 帧处理
 
     private func handle(_ frame: Frame) {
+        Diagnostics.shared.count(frame.type)
+        if frame.type.hasPrefix("session.") || frame.type == "connection.error" || frame.type == "ready" {
+            Diagnostics.shared.note("↓ \(frame.type) \(frame.requestId.map { String($0.prefix(8)) } ?? "")")
+        }
         switch frame.type {
         case "ready":
             applyReady(frame)
@@ -439,6 +454,7 @@ final class AppModel: ObservableObject {
             usageReport = UsageReport(frame.raw)
         case "settings.state":
             cliSettings = frame["values"] ?? .null
+            Diagnostics.shared.note("settings.state keys=\(cliSettings.object?.count ?? -1)")
         case "instructions.state":
             instructionsText = frame.text("text") ?? instructionsText
             instructionsVersion = frame.text("version") ?? instructionsVersion

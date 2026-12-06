@@ -201,6 +201,20 @@ extension AppModel {
         send("plugin.enable", ["id": id, "enabled": enabled])
     }
 
+    // MARK: 文件通道自检
+
+    /// 文件通道现在的状态，给诊断页和提示用。
+    var filesDiagnosis: String {
+        guard filesAvailable else {
+            return mode == .service
+                ? "服务端没给 files（0.3.17 起才有）或通道密钥还没到"
+                : "文件面板要用「服务凭据直连」"
+        }
+        let stage = files.stage.rawValue
+        let error = files.error ?? ""
+        return "可用 · 阶段 \(stage) \(error)"
+    }
+
     // MARK: 安装插件
 
     /// 把插件文件传到服务端的 plugins 目录（`ready.files.dataDir` + `/plugins`）。

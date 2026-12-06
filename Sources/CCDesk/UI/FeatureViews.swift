@@ -303,6 +303,8 @@ struct InstructionsView: View {
 struct CliSettingsView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var local: [String: Bool] = [:]
+    @State private var loaded = false
 
     var body: some View {
         NavigationStack {
@@ -337,14 +339,31 @@ struct CliSettingsView: View {
                     Button(Phrases.key("common:close")) { dismiss() }
                 }
             }
-            .onAppear { app.loadCliSettings() }
+            .onAppear {
+                app.loadCliSettings()
+                if !loaded { seed() }
+            }
+            .onChange(of: app.cliSettings.object?.count ?? 0) { _, _ in
+                if !loaded { seed() }
+            }
         }
+    }
+
+    private func seed() {
+        guard let values = app.cliSettings.object else { return }
+        var seeded: [String: Bool] = [:]
+        for (key, value) in values { seeded[key] = value.boolean ?? false }
+        local = seeded
+        loaded = true
     }
 
     private func toggle(_ title: String, key: String) -> some View {
         Toggle(title, isOn: Binding(
-            get: { app.cliSettings.bool(key) ?? false },
-            set: { app.updateCliSetting(key, $0) }
+            get: { local[key] ?? (app.cliSettings.bool(key) ?? false) },
+            set: { value in
+                local[key] = value
+                app.updateCliSetting(key, value)
+            }
         ))
     }
 }

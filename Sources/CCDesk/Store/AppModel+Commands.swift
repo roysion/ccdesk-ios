@@ -18,6 +18,7 @@ extension AppModel {
         let state = history(sessionId)
         historyBusy.insert(sessionId)
         subscribe(sessionId, after: state.lastSequence, retries: 1)
+        armHistoryTimeout(sessionId)
         refreshStats(sessionId)
         refreshModels()
     }
@@ -44,6 +45,19 @@ extension AppModel {
                 }
             }
         })
+    }
+
+    /// 丢掉本地游标，从头订一次（诊断页和超时兜底都会用）。
+    func forceResubscribe(_ sessionId: String) {
+        historyBusy.insert(sessionId)
+        lastSubscribe[sessionId] = Date()
+        var state = history(sessionId)
+        state.lastSequence = 0
+        state.firstSequence = 0
+        state.loaded = false
+        historyBySession[sessionId] = state
+        eventsBySession[sessionId] = []
+        subscribe(sessionId, after: 0, retries: 2)
     }
 
     func loadEarlier() {

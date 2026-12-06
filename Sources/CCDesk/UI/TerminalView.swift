@@ -62,7 +62,7 @@ struct TerminalView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(displayText)
-                        .font(.system(size: 12 * TextScale.factor, design: .monospaced))
+                        .font(.system(size: 10 * TextScale.factor, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
@@ -79,6 +79,8 @@ struct TerminalView: View {
 
     private var displayText: String {
         guard let terminal else { return "正在打开终端…" }
+        let screen = terminal.screen.text
+        if !screen.isEmpty { return screen }
         if !terminal.text.isEmpty { return terminal.text }
         if terminal.alive {
             return "已连接。这里执行的是会话所在电脑上的命令：\nls · pwd · cat 文件 · base64 -w0 文件\n\n注意：PTY 的输出只保留文本，颜色和光标位置会被去掉。"

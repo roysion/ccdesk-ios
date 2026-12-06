@@ -237,6 +237,7 @@ struct SettingsView: View {
             NavigationLink { InstructionsView() } label: { Label("云端 CLAUDE.md", systemImage: "doc.plaintext") }
             NavigationLink { CliSettingsView() } label: { Label("Claude Code 设置", systemImage: "slider.horizontal.3") }
             NavigationLink { PluginsView() } label: { Label("插件", systemImage: "puzzlepiece") }
+            NavigationLink { DiagnosticsView() } label: { Label("诊断与日志", systemImage: "stethoscope") }
         } header: {
             Text("服务端")
         } footer: {

@@ -24,8 +24,7 @@ struct Composer: View {
             HStack(alignment: .bottom, spacing: 6) {
                 modeMenu
                 voiceButton
-                photoButton
-                fileButton
+                attachMenu
                 field
                 actionButton
             }
@@ -113,6 +112,31 @@ struct Composer: View {
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
+    private var attachMenu: some View {
+        Menu {
+            PhotosPicker(selection: $photo, matching: .images) {
+                Label("从相册选图片", systemImage: "photo")
+            }
+            Button {
+                showFilePicker = true
+            } label: {
+                Label("从本机选文件", systemImage: "folder")
+            }
+        } label: {
+            Group {
+                if uploading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 30, height: 34)
+        }
+        .accessibilityLabel("附件")
+    }
+
     private var voiceButton: some View {
         Button {
             app.toggleVoice { text in
@@ -126,33 +150,6 @@ struct Composer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("语音输入")
-    }
-
-    private var photoButton: some View {
-        PhotosPicker(selection: $photo, matching: .images) {
-            Image(systemName: "photo")
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
-                .frame(width: 30, height: 34)
-        }
-        .accessibilityLabel("相册")
-    }
-
-    private var fileButton: some View {
-        Button {
-            showFilePicker = true
-        } label: {
-            if uploading {
-                ProgressView().controlSize(.mini).frame(width: 30, height: 34)
-            } else {
-                Image(systemName: "paperclip")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 30, height: 34)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("文件")
     }
 
     private var modeMenu: some View {

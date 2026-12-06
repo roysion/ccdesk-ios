@@ -104,6 +104,16 @@ struct ConversationView: View {
                         ForEach(visibleTurns) { turn in
                             TurnView(turn: turn)
                         }
+                        if turns.isEmpty && !state.loaded {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text(app.isLoadingHistory(sessionId) ? "正在读取历史…" : "还没有内容")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                        }
                         if turns.isEmpty && state.loaded {
                             EmptyHint(
                                 title: Phrases.key("session:empty.title"),
