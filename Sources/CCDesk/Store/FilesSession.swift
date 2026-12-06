@@ -237,6 +237,19 @@ final class FilesSession: ObservableObject {
         try await sftp.write(path, data: data)
     }
 
+    /// 换目标时用：关掉旧连接并清空状态（视图持有的对象不变）。
+    func reset() {
+        close()
+        wantedPath = nil
+        sftp = nil
+        ssh = nil
+        received = 0
+        error = nil
+        log = []
+        beginning = false
+        stage = .idle
+    }
+
     func close() {
         socket?.close()
         socket = nil
