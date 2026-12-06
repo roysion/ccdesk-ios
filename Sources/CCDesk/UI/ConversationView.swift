@@ -173,7 +173,10 @@ struct ConversationView: View {
     private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                sessionMenu
+                menuBasics
+                menuTools
+                menuDesktop
+                menuDanger
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -181,69 +184,59 @@ struct ConversationView: View {
     }
 
     @ViewBuilder
-    private var sessionMenu: some View {
+    private var menuBasics: some View {
         if let session {
-            Button {
-                renameText = session.title
-                renaming = true
-            } label: {
+            Button { renameText = session.title; renaming = true } label: {
                 Label(Phrases.key("session:action.rename"), systemImage: "pencil")
             }
-            Button {
-                app.compact()
-            } label: {
+            Button { app.compact() } label: {
                 Label(Phrases.key("session:composer.compact"), systemImage: "rectangle.compress.vertical")
             }
-            Button {
-                app.mute(session, muted: !session.muted)
-            } label: {
+            Button { app.mute(session, muted: !session.muted) } label: {
                 Label(Phrases.key(session.muted ? "nav:unmute" : "nav:mute"),
                       systemImage: session.muted ? "bell" : "bell.slash")
             }
-            Divider()
-            Button {
-                exporting = true
-            } label: {
+        }
+    }
+
+    @ViewBuilder
+    private var menuTools: some View {
+        if let session {
+            Button { app.openFiles(for: session); showFiles = true } label: {
+                Label("文件", systemImage: "folder")
+            }
+            Button { exporting = true } label: {
                 Label(Phrases.key("session:action.export"), systemImage: "square.and.arrow.up")
             }
-            Button {
-                showStats = true
-            } label: {
+            Button { showStats = true } label: {
                 Label(Phrases.key("session:stats.session"), systemImage: "chart.bar.xaxis")
             }
-            Button {
-                showQuota = true
-            } label: {
+            Button { showQuota = true } label: {
                 Label(Phrases.key("account:quota.openUsage"), systemImage: "gauge")
             }
-            if app.desktopCommandsAvailable {
-                Button {
-                    app.openFiles(for: session)
-                    showFiles = true
-                } label: {
-                    Label("文件", systemImage: "folder")
-                }
-                Button {
-                    app.openTerminal()
-                    showTerminal = true
-                } label: {
-                    Label("终端", systemImage: "terminal")
-                }
-                Button {
-                    app.fork(session)
-                } label: {
-                    Label(Phrases.key("session:action.fork"), systemImage: "arrow.triangle.branch")
-                }
-                Button {
-                    moving = true
-                } label: {
-                    Label(Phrases.key("session:action.move"), systemImage: "folder")
-                }
+            Button { app.openTerminal(); showTerminal = true } label: {
+                Label("终端", systemImage: "terminal")
             }
+        }
+    }
+
+    @ViewBuilder
+    private var menuDesktop: some View {
+        if let session, app.desktopCommandsAvailable {
+            Button { app.fork(session) } label: {
+                Label(Phrases.key("session:action.fork"), systemImage: "arrow.triangle.branch")
+            }
+            Button { moving = true } label: {
+                Label(Phrases.key("session:action.move"), systemImage: "folder")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var menuDanger: some View {
+        if session != nil {
             Divider()
-            Button(role: .destructive) {
-                confirmingDelete = true
-            } label: {
+            Button(role: .destructive) { confirmingDelete = true } label: {
                 Label(Phrases.key("session:action.delete"), systemImage: "trash")
             }
         }
