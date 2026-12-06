@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 /// 本机历史缓存：断网也能读，秒开。
 /// 用 `ready.historyId` 作废：服务端改写历史后，旧的缓存整份丢掉。
@@ -49,6 +49,16 @@ enum HistoryCache {
         guard let data = try? Data(contentsOf: file(sessionId)) else { return [] }
         guard let value = JSONValue.parse(data), let list = value.array else { return [] }
         return list.compactMap { SessionEvent($0) }
+    }
+
+    private static var lastSaved: [String: Date] = [:]
+
+    /// 事件很密，最多每 2 秒落一次盘。
+    static func saveThrottled(_ sessionId: String, _ events: [SessionEvent]) {
+        let now = Date()
+        if let last = lastSaved[sessionId], now.timeIntervalSince(last) < 2 { return }
+        lastSaved[sessionId] = now
+        save(sessionId, events)
     }
 
     static func save(_ sessionId: String, _ events: [SessionEvent], limit: Int = 400) {

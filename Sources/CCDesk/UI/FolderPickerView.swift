@@ -9,6 +9,7 @@ struct FolderPickerView: View {
 
     @State private var target = "server"
     @State private var session: FilesSession?
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
@@ -72,7 +73,9 @@ struct FolderPickerView: View {
 
     @ViewBuilder
     private var list: some View {
-        if let session {
+        if let problem {
+            EmptyHint(title: "用不了", detail: problem, systemImage: "exclamationmark.triangle")
+        } else if let session {
             if session.stage == .failed {
                 EmptyHint(title: "打不开这个位置", detail: session.error, systemImage: "exclamationmark.triangle")
             } else if session.entries.isEmpty {
@@ -103,10 +106,15 @@ struct FolderPickerView: View {
     }
 
     private func start(_ newTarget: String? = nil) {
-        guard let endpoint = app.endpoint, let url = endpoint.serviceSocketURL else { return }
-        guard app.filesAvailable else {
+        guard let endpoint = app.endpoint, let url = endpoint.serviceSocketURL else {
+            problem = "还没连上服务端。"
             return
         }
+        guard app.filesAvailable else {
+            problem = "自选文件夹要「服务凭据直连」，并且服务端支持文件面板（0.3.17 起）。"
+            return
+        }
+        problem = nil
         let chosen = newTarget ?? target
         let client = FilesSession()
         session = client

@@ -66,7 +66,7 @@ final class AppModel: ObservableObject {
     @Published var plugins: [PluginInfo] = []
     @Published var usageReport: UsageReport?
     @Published var tasks: [String: [TaskRef]] = [:]
-    @Published var queued: [String] = []
+    @Published var queued: [QueuedMessage] = []
     @Published var instructionsText = ""
     @Published var instructionsVersion = ""
     @Published var cliSettings: JSONValue = .null
@@ -527,7 +527,7 @@ final class AppModel: ObservableObject {
         sessions.sort { $0.updatedAt > $1.updatedAt }
         turnCache.removeValue(forKey: session.id)
         trackAttention(session)
-        syncLiveActivity(session)
+        if session.id == selectedSessionId { syncLiveActivity(session) }
     }
 
     /// 别的电脑上跑到等你处理时，列表上要能立刻看出来（这里只标记，提醒由 `SessionAttention` 发）。
@@ -641,7 +641,7 @@ final class AppModel: ObservableObject {
             }
             tasks[event.sessionId] = list
         }
-        HistoryCache.save(event.sessionId, eventsBySession[event.sessionId] ?? [])
+        HistoryCache.saveThrottled(event.sessionId, eventsBySession[event.sessionId] ?? [])
 
         if event.sessionId == selectedSessionId {
             if event.type == "native.capabilities", let list = event.payload.list("models") {

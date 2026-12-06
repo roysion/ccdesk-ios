@@ -7,7 +7,7 @@ extension AppModel {
 
     func enqueue(_ text: String, sessionId: String) {
         guard queued.count < 20 else { return }
-        queued.append(text)
+        queued.append(QueuedMessage(sessionId: sessionId, text: text))
         prefs.value.lastSessionID = sessionId
         notice = "连接断了，已排队，重连后自动发出。"
     }
@@ -16,10 +16,12 @@ extension AppModel {
         guard phase.isReady, !queued.isEmpty else { return }
         let pending = queued
         queued = []
-        for text in pending {
-            if let id = selectedSessionId ?? sessions.first?.id {
-                send("message.send", ["sessionId": id, "text": text, "scenario": "chat"])
-            }
+        for message in pending {
+            let target = sessions.contains { $0.id == message.sessionId }
+                ? message.sessionId
+                : (selectedSessionId ?? sessions.first?.id)
+            guard let target else { continue }
+            send("message.send", ["sessionId": target, "text": message.text, "scenario": "chat"])
         }
     }
 
@@ -74,7 +76,7 @@ extension AppModel {
             open(sessionId: id)
             send("message.send", ["sessionId": id, "text": text, "scenario": "chat"])
         } else {
-            queued.append(text)
+            enqueue(text, sessionId: selectedSessionId ?? "")
         }
     }
 

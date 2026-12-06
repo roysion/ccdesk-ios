@@ -1,5 +1,11 @@
 ﻿import Foundation
 
+struct QueuedMessage: Identifiable {
+    let id = UUID()
+    let sessionId: String
+    let text: String
+}
+
 struct FilesState {
     var server: Bool
     var home: String
