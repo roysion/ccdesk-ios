@@ -33,24 +33,33 @@ struct UsageReport {
     var models: [String] = []
 
     init(_ value: JSONValue) {
-        totalTokens = (value["totals"]?["inputTokens"]?.number ?? 0)
-            + (value["totals"]?["outputTokens"]?.number ?? 0)
-            + (value["totals"]?["cacheReadTokens"]?.number ?? 0)
-            + (value["totals"]?["cacheCreationTokens"]?.number ?? 0)
-        totalCost = value["totals"]?["costUsd"]?.number ?? 0
-        totalRequests = value["totals"]?["requests"]?.integer ?? 0
-        models = (value.list("models") ?? []).compactMap { $0.string }
+        let totals: JSONValue? = value["totals"]
+        let input: Double = totals?["inputTokens"]?.number ?? 0
+        let output: Double = totals?["outputTokens"]?.number ?? 0
+        let cacheRead: Double = totals?["cacheReadTokens"]?.number ?? 0
+        let cacheWrite: Double = totals?["cacheCreationTokens"]?.number ?? 0
+        totalTokens = input + output + cacheRead + cacheWrite
+        let cost: Double = totals?["costUsd"]?.number ?? 0
+        totalCost = cost
+        let requests: Int = totals?["requests"]?.integer ?? 0
+        totalRequests = requests
+        let modelList: [JSONValue] = value.list("models") ?? []
+        models = modelList.compactMap { $0.string }
         rows = value.list("rows") ?? []
-        days = (value.list("series") ?? []).compactMap { item in
-            guard let at = item.text("at") else { return nil }
-            return UsageDay(
-                at: at,
-                tokens: (item.double("inputTokens") ?? 0) + (item.double("outputTokens") ?? 0)
-                    + (item.double("cacheReadTokens") ?? 0) + (item.double("cacheCreationTokens") ?? 0),
-                cost: item.double("costUsd") ?? 0,
-                requests: item.int("requests") ?? 0
-            )
+        let series: [JSONValue] = value.list("series") ?? []
+        var built: [UsageDay] = []
+        for item in series {
+            guard let at = item.text("at") else { continue }
+            let inTokens: Double = item.double("inputTokens") ?? 0
+            let outTokens: Double = item.double("outputTokens") ?? 0
+            let read: Double = item.double("cacheReadTokens") ?? 0
+            let write: Double = item.double("cacheCreationTokens") ?? 0
+            let costValue: Double = item.double("costUsd") ?? 0
+            let requestCount: Int = item.int("requests") ?? 0
+            built.append(UsageDay(at: at, tokens: inTokens + outTokens + read + write,
+                                  cost: costValue, requests: requestCount))
         }
+        days = built
     }
 }
 
