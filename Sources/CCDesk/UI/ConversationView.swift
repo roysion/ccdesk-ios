@@ -25,7 +25,51 @@ struct ConversationView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
+            conversation
+            Composer(sessionId: sessionId, draft: $draft)
+        }
+        .navigationTitle(session?.title ?? Phrases.key("session:empty.title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .dynamicTypeSize(app.prefs.value.fontScale > 1.15 ? .xLarge : (app.prefs.value.fontScale > 1.0 ? .large : .medium))
+        .toolbar { toolbar }
+        .onAppear { app.open(sessionId: sessionId) }
+        .alert(Phrases.key("session:rename.title"), isPresented: $renaming) {
+            TextField(Phrases.key("session:rename.name"), text: $renameText)
+            Button(Phrases.key("common:cancel"), role: .cancel) {}
+            Button(Phrases.key("common:save")) {
+                if let session { app.rename(session, to: renameText) }
+            }
+        }
+        .confirmationDialog(
+            Phrases.key("session:delete.question", ["title": session?.title ?? ""]),
+            isPresented: $confirmingDelete,
+            titleVisibility: .visible
+        ) {
+            Button(Phrases.key("session:delete.confirm"), role: .destructive) {
+                if let session { app.delete(session) }
+            }
+            Button(Phrases.key("common:cancel"), role: .cancel) {}
+        }
+        .confirmationDialog("导出 Markdown", isPresented: $exporting, titleVisibility: .visible) {
+            Button("只有问答") { export(includeWork: false) }
+            Button("问答和过程") { export(includeWork: true) }
+            Button(Phrases.key("common:cancel"), role: .cancel) {}
+        }
+        .sheet(isPresented: $showQuota) { NavigationStack { QuotaView() } }
+        .sheet(isPresented: $showTerminal) { TerminalView() }
+        .sheet(isPresented: $showStats) {
+            if let session { NavigationStack { SessionStatsView(session: session) } }
+        }
+        .sheet(isPresented: $moving) {
+            if let session { NavigationStack { MoveSessionView(session: session) { moving = false } } }
+        }
+        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            if let shareURL { ShareSheet(items: [shareURL]) }
+        }
+    }
+
+    private var conversation: some View {
+        ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         SessionHeaderBar(session: session)
@@ -106,124 +150,6 @@ struct ConversationView: View {
                     }
                 }
             }
-            Composer(sessionId: sessionId, draft: $draft)
-        }
-        .navigationTitle(session?.title ?? Phrases.key("session:empty.title"))
-        .navigationBarTitleDisplayMode(.inline)
-        .dynamicTypeSize(app.prefs.value.fontScale > 1.15 ? .xLarge : (app.prefs.value.fontScale > 1.0 ? .large : .medium))
-        .toolbar { toolbar }
-        .onAppear { app.open(sessionId: sessionId) }
-        .alert(Phrases.key("session:rename.title"), isPresented: $renaming) {
-            TextField(Phrases.key("session:rename.name"), text: $renameText)
-            Button(Phrases.key("common:cancel"), role: .cancel) {}
-            Button(Phrases.key("common:save")) {
-                if let session { app.rename(session, to: renameText) }
-            }
-        }
-        .confirmationDialog(
-            Phrases.key("session:delete.question", ["title": session?.title ?? ""]),
-            isPresented: $confirmingDelete,
-            titleVisibility: .visible
-        ) {
-            Button(Phrases.key("session:delete.confirm"), role: .destructive) {
-                if let session { app.delete(session) }
-            }
-            Button(Phrases.key("common:cancel"), role: .cancel) {}
-        }
-        .confirmationDialog("导出 Markdown", isPresented: $exporting, titleVisibility: .visible) {
-            Button("只有问答") { export(includeWork: false) }
-            Button("问答和过程") { export(includeWork: true) }
-            Button(Phrases.key("common:cancel"), role: .cancel) {}
-        }
-        .sheet(isPresented: $showQuota) { NavigationStack { QuotaView() } }
-        .sheet(isPresented: $showTerminal) { TerminalView() }
-        .sheet(isPresented: $showStats) {
-            if let session { NavigationStack { SessionStatsView(session: session) } }
-        }
-        .sheet(isPresented: $moving) {
-            if let session { NavigationStack { MoveSessionView(session: session) { moving = false } } }
-        }
-        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
-            if let shareURL { ShareSheet(items: [shareURL]) }
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                if let session {
-                    Section {
-                        Button {
-                            renameText = session.title
-                            renaming = true
-                        } label: {
-                            Label(Phrases.key("session:action.rename"), systemImage: "pencil")
-                        }
-                        Button {
-                            app.compact()
-                        } label: {
-                            Label(Phrases.key("session:composer.compact"),
-                                  systemImage: "rectangle.compress.vertical")
-                        }
-                        Button {
-                            app.mute(session, muted: !session.muted)
-                        } label: {
-                            Label(Phrases.key(session.muted ? "nav:unmute" : "nav:mute"),
-                                  systemImage: session.muted ? "bell" : "bell.slash")
-                        }
-                    }
-                    Section {
-                        Button {
-                            exporting = true
-                        } label: {
-                            Label(Phrases.key("session:action.export"), systemImage: "square.and.arrow.up")
-                        }
-                        Button {
-                            showStats = true
-                        } label: {
-                            Label(Phrases.key("session:stats.session"), systemImage: "chart.bar.xaxis")
-                        }
-                        Button {
-                            showQuota = true
-                        } label: {
-                            Label(Phrases.key("account:quota.openUsage"), systemImage: "gauge")
-                        }
-                        if app.desktopCommandsAvailable {
-                            Button {
-                                app.openTerminal()
-                                showTerminal = true
-                            } label: {
-                                Label("终端（取文件用）", systemImage: "terminal")
-                            }
-                        }
-                    }
-                    if app.desktopCommandsAvailable {
-                        Section {
-                            Button {
-                                app.fork(session)
-                            } label: {
-                                Label(Phrases.key("session:action.fork"), systemImage: "arrow.triangle.branch")
-                            }
-                            Button {
-                                moving = true
-                            } label: {
-                                Label(Phrases.key("session:action.move"), systemImage: "folder")
-                            }
-                        }
-                    }
-                    Section {
-                        Button(role: .destructive) {
-                            confirmingDelete = true
-                        } label: {
-                            Label(Phrases.key("session:action.delete"), systemImage: "trash")
-                        }
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-        }
     }
 
     private func export(includeWork: Bool) {

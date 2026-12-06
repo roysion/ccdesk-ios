@@ -137,6 +137,12 @@ struct SessionStats {
     var totalTokens: Double { inputTokens + outputTokens }
 }
 
+struct TaskRef: Identifiable, Hashable {
+    let id: String
+    let kind: String
+    let description: String
+}
+
 struct ModelOption: Identifiable, Hashable {
     let value: String
     let name: String

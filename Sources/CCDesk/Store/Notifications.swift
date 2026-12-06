@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 import UserNotifications
 
 struct PluginInfo: Identifiable, Hashable {
@@ -70,13 +70,17 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
 
     func configure() {
         let allow = UNNotificationAction(identifier: "ccdesk.allow", title: "允许", options: [])
-        let deny = UNNotificationAction(identifier: "ccdesk.deny", title: "拒绝", options: [.destructive])
+        let deny = UNNotificationAction(identifier: "ccdesk.deny", title: "拒绝", options: .destructive)
+        var actions: [UNNotificationAction] = []
+        actions.append(allow)
+        actions.append(deny)
         let category = UNNotificationCategory(identifier: "ccdesk.approval",
-                                             actions: [allow, deny],
-                                             intentIdentifiers: [],
-                                             options: [])
+                                              actions: actions,
+                                              intentIdentifiers: [])
+        var categories: Set<UNNotificationCategory> = []
+        categories.insert(category)
         let centre = UNUserNotificationCenter.current()
-        centre.setNotificationCategories([category])
+        centre.setNotificationCategories(categories)
         centre.delegate = self
     }
 

@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 /// 工具调用的产物卡片：`Edit`/`Write`/`MultiEdit` 渲染成 diff，其它保持原样。
 struct DiffCard: View {
@@ -31,13 +31,13 @@ struct DiffCard: View {
 
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(hunk.removed.enumerated()), id: \.offset) { _, line in
-                            line("-", line, Color.red, Color.red.opacity(0.12))
+                            row("-", line, Color.red, Color.red.opacity(0.12))
                         }
                         ForEach(Array(hunk.added.enumerated()), id: \.offset) { _, line in
-                            line("+", line, .green, Color.green.opacity(0.12))
+                            row("+", line, .green, Color.green.opacity(0.12))
                         }
                         ForEach(Array(hunk.context.enumerated()), id: \.offset) { _, line in
-                            line(" ", line, .secondary, Color.clear)
+                            row(" ", line, .secondary, Color.clear)
                         }
                     }
                     .padding(.bottom, 4)
@@ -47,7 +47,7 @@ struct DiffCard: View {
         }
     }
 
-    private func line(_ marker: String, _ text: String, _ colour: Color, _ background: Color) -> some View {
+    private func row(_ marker: String, _ text: String, _ colour: Color, _ background: Color) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text(marker).font(.system(.caption2, design: .monospaced)).foregroundStyle(colour)
             Text(text)

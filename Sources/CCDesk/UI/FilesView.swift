@@ -1,4 +1,5 @@
-﻿import SwiftUI
+﻿import QuickLook
+import SwiftUI
 
 /// 文件面板：服务端的文件，以及每台在线电脑上的文件。
 /// 底层是 `files.attach` 那条连接上的 SSH + SFTP，所以只能在直连模式下用。
