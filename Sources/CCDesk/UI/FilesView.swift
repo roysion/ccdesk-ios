@@ -10,6 +10,7 @@ struct FilesView: View {
     @State private var target = "server"
     @State private var shareURL: URL?
     @State private var showLog = false
+    @State private var previewURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -54,6 +55,7 @@ struct FilesView: View {
             .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
                 if let shareURL { ShareSheet(items: [shareURL]) }
             }
+            .quickLookPreview($previewURL)
             .sheet(isPresented: $showLog) {
                 NavigationStack {
                     ScrollView {
@@ -134,7 +136,10 @@ struct FilesView: View {
                                 Task { await session.list(entry.path) }
                             } else {
                                 Task {
-                                    if let url = await session.download(entry) { shareURL = url }
+                                    if let url = await session.download(entry) {
+                                        shareURL = url
+                                        previewURL = url
+                                    }
                                 }
                             }
                         } label: {

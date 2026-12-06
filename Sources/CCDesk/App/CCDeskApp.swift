@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import UIKit
 
 @main
@@ -19,7 +19,9 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if app.everReady {
+            if app.lock.locked {
+                LockOverlay()
+            } else if app.everReady {
                 DeviceShell()
             } else {
                 LoginView()
@@ -49,11 +51,53 @@ struct RootView: View {
 struct DeviceShell: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [String] = []
     @State private var showSettings = false
     @State private var showNewSession = false
+    @State private var selected: String?
 
     var body: some View {
+        content
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if sizeClass == .regular {
+            NavigationSplitView {
+                SessionListView(
+                    onOpen: { id in
+                        app.open(sessionId: id)
+                        selected = id
+                    },
+                    onNewSession: { showNewSession = true },
+                    onSettings: { showSettings = true }
+                )
+                .navigationTitle("会话")
+            } detail: {
+                if let id = selected ?? app.selectedSessionId {
+                    ConversationView(sessionId: id)
+                } else {
+                    EmptyHint(title: "选一个会话", detail: "左边挑一条，或新建一个",
+                              systemImage: "sidebar.left")
+                }
+            }
+            .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
+            .sheet(isPresented: $showNewSession) {
+                NavigationStack { NewSessionView { id in
+                    showNewSession = false
+                    if let id { app.open(sessionId: id); selected = id }
+                } }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !app.phase.isReady { ConnectionBanner() }
+            }
+        } else {
+            compactBody
+        }
+    }
+
+    private var compactBody: some View {
         NavigationStack(path: $path) {
             SessionListView(
                 onOpen: { id in

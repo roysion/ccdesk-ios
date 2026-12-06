@@ -1,0 +1,213 @@
+﻿import Foundation
+import SwiftUI
+
+/// 离线队列、定时任务、用量、附件上传、通知动作：都挂在 AppModel 上，放这里免得主文件太长。
+extension AppModel {
+    // MARK: 离线队列
+
+    func enqueue(_ text: String, sessionId: String) {
+        guard queued.count < 20 else { return }
+        queued.append(text)
+        prefs.value.lastSessionID = sessionId
+        notice = "连接断了，已排队，重连后自动发出。"
+    }
+
+    func flushQueue() {
+        guard phase.isReady, !queued.isEmpty else { return }
+        let pending = queued
+        queued = []
+        for text in pending {
+            if let id = selectedSessionId ?? sessions.first?.id {
+                send("message.send", ["sessionId": id, "text": text, "scenario": "chat"])
+            }
+        }
+    }
+
+    // MARK: Siri / 快捷指令
+
+    func consumeIntentText() {
+        guard let text = PendingIntentText.value, !text.isEmpty else { return }
+        PendingIntentText.value = nil
+        if let id = selectedSessionId ?? sessions.first?.id {
+            open(sessionId: id)
+            send("message.send", ["sessionId": id, "text": text, "scenario": "chat"])
+        } else {
+            queued.append(text)
+        }
+    }
+
+    // MARK: 通知上的允许/拒绝
+
+    func applyPendingNotification() {
+        guard let answer = NotificationRouter.shared.pending else { return }
+        NotificationRouter.shared.pending = nil
+        guard sessions.contains(where: { $0.id == answer.sessionId }) else { return }
+        open(sessionId: answer.sessionId)
+        send("approval.reply", [
+            "sessionId": answer.sessionId,
+            "runId": answer.runId,
+            "approvalId": answer.approvalId,
+            "allowed": answer.allowed,
+        ])
+    }
+
+    // MARK: 定时任务
+
+    func startSchedules() {
+        guard !schedules.items.isEmpty else { return }
+        schedules.startTimer { [weak self] in
+            guard let self else { return }
+            for schedule in self.schedules.due() {
+                self.send("message.send", [
+                    "sessionId": schedule.sessionId,
+                    "text": schedule.prompt,
+                    "scenario": "chat",
+                ], onFail: { [weak self] frame in
+                    Task { @MainActor in
+                        self?.notice = frame.text("phrase") ?? frame.text("message")
+                    }
+                })
+                self.schedules.markFired(schedule.id, at: Date())
+            }
+        }
+    }
+
+    func addSchedule(session: SessionInfo, prompt: String, hour: Int, minute: Int) {
+        schedules.add(Schedule(sessionId: session.id, sessionTitle: session.title,
+                               prompt: prompt, hour: hour, minute: minute))
+        startSchedules()
+    }
+
+    // MARK: 用量
+
+    func refreshUsage(days: Int = 7) {
+        let calendar = Calendar.current
+        let to = Date()
+        let from = calendar.date(byAdding: .day, value: -days, to: to) ?? to
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        send("usage.query", [
+            "from": formatter.string(from: from),
+            "to": formatter.string(from: to),
+            "limit": 100,
+            "bucketMinutes": days <= 2 ? 60 : 1440,
+            "offsetMinutes": TimeZone.current.secondsFromGMT() / 60,
+        ])
+    }
+
+    // MARK: 示例说明（CLAUDE.md）
+
+    func loadInstructions() {
+        send("instructions.get", onOK: { [weak self] frame in
+            Task { @MainActor in
+                self?.instructionsText = frame.text("text") ?? ""
+                self?.instructionsVersion = frame.text("version") ?? ""
+            }
+        }, onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+            }
+        })
+    }
+
+    func saveInstructions(_ text: String) {
+        send("instructions.update", [
+            "text": text,
+            "version": instructionsVersion,
+        ], onOK: { [weak self] frame in
+            Task { @MainActor in
+                self?.instructionsText = frame.text("text") ?? text
+                self?.instructionsVersion = frame.text("version") ?? ""
+                self?.notice = "已保存。"
+            }
+        }, onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? "保存失败"
+            }
+        })
+    }
+
+    // MARK: CLI 设置
+
+    func loadCliSettings() {
+        send("settings.get", onOK: { [weak self] frame in
+            Task { @MainActor in self?.cliSettings = frame["values"] ?? .null }
+        }, onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+            }
+        })
+    }
+
+    func updateCliSetting(_ key: String, _ value: Any?) {
+        send("settings.update", [
+            "values": [key: value ?? NSNull()],
+        ], onOK: { [weak self] _ in
+            Task { @MainActor in self?.loadCliSettings() }
+        }, onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+            }
+        })
+    }
+
+    // MARK: 插件
+
+    func setPlugin(_ id: String, enabled: Bool) {
+        send("plugin.enable", ["id": id, "enabled": enabled])
+    }
+
+    // MARK: 附件上传（走文件面板那条 SSH/SFTP）
+
+    /// 把一段数据传到会话所在电脑的项目目录下 `.ccdesk-uploads/`，返回远端路径。
+    func uploadAttachment(_ data: Data, name: String, session: SessionInfo) async -> String? {
+        guard filesAvailable, let endpoint, let url = endpoint.serviceSocketURL else {
+            notice = "附件要用「服务凭据直连」，并且服务端支持文件面板。"
+            return nil
+        }
+        let target = session.device?.id == serverDeviceId || session.device == nil ? "server" : (session.device?.id ?? "server")
+        let remoteDirectory = Self.remoteDirectory(session.projectPath, name: ".ccdesk-uploads")
+        let remotePath = remoteDirectory + (remoteDirectory.hasSuffix("/") ? "" : "/") + name
+
+        let sessionClient = FilesSession()
+        sessionClient.start(url: url, connectionId: tunnelConnectionId, secret: tunnelSecret,
+                            pin: net.delegate.pin, target: target)
+        defer { sessionClient.close() }
+
+        // 等握手 + SFTP 就绪（最多 20 秒）
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if sessionClient.stage == .ready { break }
+            if sessionClient.stage == .failed {
+                notice = sessionClient.error
+                return nil
+            }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        guard sessionClient.stage == .ready else {
+            notice = "文件通道没建立起来，附件没发出去。"
+            return nil
+        }
+        do {
+            try await sessionClient.ensureDirectory(remoteDirectory)
+            try await sessionClient.upload(to: remotePath, data: data)
+            return remotePath
+        } catch {
+            notice = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Windows 盘符路径转成 SFTP 服务器认的写法（Git 的 sftp-server 用 `/c/...`）。
+    static func remoteDirectory(_ projectPath: String, name: String) -> String {
+        var base = projectPath
+        if base.count >= 2, base[base.index(base.startIndex, offsetBy: 1)] == ":" {
+            let drive = base.prefix(1).lowercased()
+            let rest = base.dropFirst(2).replacingOccurrences(of: "\\", with: "/")
+            base = "/" + drive + rest
+        }
+        base = base.replacingOccurrences(of: "\\", with: "/")
+        if base.hasSuffix("/") { base.removeLast() }
+        return base + "/" + name
+    }
+}

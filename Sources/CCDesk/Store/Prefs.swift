@@ -58,6 +58,9 @@ struct StoredSettings: Codable {
     var lastSessionID: String?
     var rememberCredential: Bool = true
     var autoConnect: Bool = true
+    var appLock: Bool = false
+    var speakReplies: Bool = false
+    var voiceLocale: String = "zh-CN"
     /// 界面
     var showThinking: Bool = true
     var showToolInput: Bool = true
@@ -90,6 +93,9 @@ struct StoredSettings: Codable {
         lastSessionID = try? box.decodeIfPresent(String.self, forKey: .lastSessionID)
         rememberCredential = bool(.rememberCredential, true)
         autoConnect = bool(.autoConnect, true)
+        appLock = bool(.appLock, false)
+        speakReplies = bool(.speakReplies, false)
+        voiceLocale = text(.voiceLocale, "zh-CN")
         showThinking = bool(.showThinking, true)
         showToolInput = bool(.showToolInput, true)
         compactTurns = bool(.compactTurns, true)

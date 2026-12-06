@@ -15,6 +15,8 @@ struct SettingsView: View {
             securitySection
             syncSection
             appearanceSection
+            voiceSection
+            toolsSection
             quotaSection
             aboutSection
             exitSection
@@ -191,6 +193,52 @@ struct SettingsView: View {
             Text("外观")
         } footer: {
             Text("直连模式下服务端会把手机记成一台设备，名字就是这里填的。")
+        }
+    }
+
+    // MARK: 语音与安全
+
+    private var voiceSection: some View {
+        Section {
+            Toggle("进 App 用 Face ID", isOn: Binding(
+                get: { app.prefs.value.appLock },
+                set: {
+                    app.prefs.value.appLock = $0
+                    app.lock.configure($0)
+                }
+            ))
+            Toggle("朗读回复", isOn: Binding(
+                get: { app.prefs.value.speakReplies },
+                set: { app.prefs.value.speakReplies = $0 }
+            ))
+            Picker("语音识别语言", selection: Binding(
+                get: { app.prefs.value.voiceLocale },
+                set: { app.prefs.value.voiceLocale = $0 }
+            )) {
+                Text("中文").tag("zh-CN")
+                Text("English").tag("en-US")
+                Text("日本語").tag("ja-JP")
+            }
+        } header: {
+            Text("语音与安全")
+        } footer: {
+            Text("语音识别在本机做，不上传。Face ID 只锁界面，凭据仍在钥匙串里。")
+        }
+    }
+
+    // MARK: 服务端侧的能力
+
+    private var toolsSection: some View {
+        Section {
+            NavigationLink { SchedulesView() } label: { Label("定时任务", systemImage: "clock.arrow.circlepath") }
+            NavigationLink { UsageView() } label: { Label("用量记录", systemImage: "chart.bar.xaxis") }
+            NavigationLink { InstructionsView() } label: { Label("云端 CLAUDE.md", systemImage: "doc.plaintext") }
+            NavigationLink { CliSettingsView() } label: { Label("Claude Code 设置", systemImage: "slider.horizontal.3") }
+            NavigationLink { PluginsView() } label: { Label("插件", systemImage: "puzzlepiece") }
+        } header: {
+            Text("服务端")
+        } footer: {
+            Text("这些改的都是服务端 Claude Code 自己的状态，影响那里所有的会话。")
         }
     }
 

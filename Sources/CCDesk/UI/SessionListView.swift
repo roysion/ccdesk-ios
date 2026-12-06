@@ -12,6 +12,10 @@ struct SessionListView: View {
     @State private var deleting: SessionInfo?
     @State private var moving: SessionInfo?
     @State private var showFiles = false
+    @State private var showPalette = false
+    @State private var showInbox = false
+    @State private var showUsage = false
+    @State private var showTerminal = false
 
     var body: some View {
         List {
@@ -82,10 +86,27 @@ struct SessionListView: View {
         .navigationTitle("会话")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: onSettings) {
-                    Image(systemName: "gearshape")
+                HStack(spacing: 14) {
+                    Button(action: onSettings) {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("设置")
+                    Button {
+                        showInbox = true
+                    } label: {
+                        Image(systemName: app.attention.isEmpty ? "tray" : "tray.full.fill")
+                            .foregroundStyle(app.attention.isEmpty ? Color.accentColor : Theme.warn)
+                    }
+                    .accessibilityLabel("等你处理")
                 }
-                .accessibilityLabel("设置")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showPalette = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .accessibilityLabel("命令")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -128,6 +149,24 @@ struct SessionListView: View {
         }
         .sheet(isPresented: $showFiles) {
             NavigationStack { FilesView(session: app.files) }
+        }
+        .sheet(isPresented: $showPalette) {
+            CommandPalette(
+                onOpenSession: { id in onOpen(id) },
+                onOpenFiles: { app.openFiles(target: "server"); showFiles = true },
+                onOpenTerminal: { app.openTerminal(); showTerminal = true },
+                onOpenUsage: { showUsage = true },
+                onNewSession: { onNewSession() }
+            )
+        }
+        .sheet(isPresented: $showInbox) {
+            ApprovalInbox { id in onOpen(id) }
+        }
+        .sheet(isPresented: $showUsage) {
+            UsageView()
+        }
+        .sheet(isPresented: $showTerminal) {
+            TerminalView()
         }
         .sheet(item: $moving) { session in
             NavigationStack {

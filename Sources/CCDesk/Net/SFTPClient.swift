@@ -189,6 +189,46 @@ final class SFTPClient {
         return data
     }
 
+    /// 上传：WRITE | CREAT | TRUNC。
+    func write(_ path: String, data: Data) async throws {
+        let (openType, openReader) = try await request(3) { writer in
+            writer.string(path)
+            writer.uint32(0x0000_0002 | 0x0000_0008 | 0x0000_0010)
+            writer.uint32(0)
+        }
+        guard openType == 102 else { throw statusError(openType, openReader) }
+        var copy = openReader
+        let handle = try copy.string()
+
+        var offset = 0
+        let chunkSize = 32 * 1024
+        let bytes = [UInt8](data)
+        while offset < bytes.count {
+            let end = min(offset + chunkSize, bytes.count)
+            let chunk = Array(bytes[offset..<end])
+            let (type, reader) = try await request(6) { writer in
+                writer.string(handle)
+                writer.uint64(UInt64(offset))
+                writer.string(chunk)
+            }
+            if type != 101 { throw statusError(type, reader) }
+            offset = end
+        }
+        _ = try? await request(4) { writer in writer.string(handle) }
+    }
+
+    /// 建目录；已存在算成功。
+    func mkdir(_ path: String) async throws {
+        let (type, reader) = try await request(14) { writer in writer.string(path) }
+        if type == 101 {
+            var copy = reader
+            let code = (try? copy.uint32()) ?? 0
+            if code != 0 && code != 4 { throw SFTPError.status(code, "建目录失败") }
+        } else {
+            throw statusError(type, reader)
+        }
+    }
+
     func remove(_ path: String) async throws {
         let (type, reader) = try await request(13) { writer in writer.string(path) }  // REMOVE
         guard type == 101 else { throw statusError(type, reader) }

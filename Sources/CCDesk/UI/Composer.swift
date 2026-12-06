@@ -1,4 +1,6 @@
-﻿import SwiftUI
+﻿import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
 
 struct Composer: View {
     @EnvironmentObject private var app: AppModel
@@ -6,6 +8,9 @@ struct Composer: View {
     @Binding var draft: String
 
     @FocusState private var focused: Bool
+    @State private var showFilePicker = false
+    @State private var photo: PhotosPickerItem?
+    @State private var uploading = false
 
     private var session: SessionInfo? { app.session(sessionId) }
     private var running: Bool { session.map { app.isRunning($0) } ?? false }
@@ -31,6 +36,23 @@ struct Composer: View {
             }
         }
         .background(.bar)
+        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) {
+                upload(data, name: url.lastPathComponent)
+            }
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    upload(data, name: "photo-\(Int(Date().timeIntervalSince1970)).jpg")
+                }
+                photo = nil
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -68,6 +90,29 @@ struct Composer: View {
                 ForEach(app.quota.headline, id: \.label) { row in
                     Chip(text: "\(row.label) \(row.percent)%",
                          tint: row.percent >= 90 ? Theme.danger : (row.percent >= 70 ? Theme.warn : .secondary))
+                }
+                Divider().frame(height: 16)
+                Button {
+                    app.voice.toggle(app.prefs.value.voiceLocale) { text in
+                        draft = (draft.isEmpty ? "" : draft + " ") + text
+                    }
+                } label: {
+                    Image(systemName: app.voice.recording ? "mic.fill" : "mic")
+                        .font(.caption)
+                        .foregroundStyle(app.voice.recording ? Theme.danger : .secondary)
+                }
+                .buttonStyle(.plain)
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Image(systemName: "photo").font(.caption).foregroundStyle(.secondary)
+                }
+                Button {
+                    showFilePicker = true
+                } label: {
+                    Image(systemName: "paperclip").font(.caption).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                if uploading {
+                    ProgressView().controlSize(.mini)
                 }
             }
             .padding(.horizontal, 12)
@@ -201,6 +246,17 @@ struct Composer: View {
             }
             .disabled(!canSend)
             .accessibilityLabel(Phrases.key("session:composer.send"))
+        }
+    }
+
+    private func upload(_ data: Data, name: String) {
+        guard let session = app.session(sessionId) else { return }
+        uploading = true
+        Task {
+            if let path = await app.uploadAttachment(data, name: name, session: session) {
+                app.sendMessage("（附件已上传）\(path)")
+            }
+            uploading = false
         }
     }
 

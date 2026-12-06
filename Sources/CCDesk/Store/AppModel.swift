@@ -61,6 +61,18 @@ final class AppModel: ObservableObject {
     @Published var sessionStats: [String: SessionStats] = [:]
     /// 对话内容的版本号：事件/片段到达时合并刷新，界面只认它。
     @Published private(set) var revision = 0
+    /// 插件、用量、每个会话的后台任务清单、离线待发。
+    @Published var plugins: [PluginInfo] = []
+    @Published var usageReport: UsageReport?
+    @Published var tasks: [String: [TaskRef]] = [:]
+    @Published var queued: [String] = []
+    @Published var instructionsText = ""
+    @Published var instructionsVersion = ""
+    @Published var cliSettings: JSONValue = .null
+    let lock = AppLock()
+    let schedules = Schedules()
+    let voice = VoiceInput()
+    let speaker = Speaker()
     /// 正在看的终端（直连模式才有）。
     @Published var terminal: TerminalState?
     /// 服务端的文件面板能力与那条会话（一直同一个对象，换目标时重连）。
@@ -94,6 +106,8 @@ final class AppModel: ObservableObject {
     private var fallbackAttempted = false
 
     init() {
+        NotificationRouter.shared.configure()
+        lock.configure(prefs.value.appLock)
         net.onFrame = { [weak self] frame in self?.handle(frame) }
         net.onOpened = { [weak self] in self?.socketOpened() }
         net.onClosed = { [weak self] code, reason in self?.socketClosed(code: code, reason: reason) }
@@ -291,6 +305,11 @@ final class AppModel: ObservableObject {
         tunnelSecret = ""
         files.close()
         terminal = nil
+        plugins = []
+        usageReport = nil
+        tasks = [:]
+        queued = []
+        schedules.stopTimer()
     }
 
     private func socketOpened() {
@@ -395,6 +414,10 @@ final class AppModel: ObservableObject {
             applyReady(frame)
         case "devices":
             devices = (frame.list("devices") ?? []).compactMap { DeviceInfo($0) }
+        case "plugins":
+            plugins = (frame.list("plugins") ?? []).compactMap { PluginInfo($0) }
+        case "usage.page":
+            usageReport = UsageReport(frame.raw)
         case "projects":
             projects = (frame.list("projects") ?? []).compactMap { ProjectInfo($0) }
         case "session.updated":
@@ -458,6 +481,7 @@ final class AppModel: ObservableObject {
         }
         quota = QuotaInfo(frame["quota"])
         filesState = FilesState(frame["files"])
+        HistoryCache.validate(historyId: frame.text("historyId"))
         phase = .ready
         everReady = true
         handshakeAccepted = true
@@ -472,6 +496,10 @@ final class AppModel: ObservableObject {
         send("quota.watch", ["active": true])
         startKeepAlive()
 
+        startSchedules()
+        flushQueue()
+        applyPendingNotification()
+        consumeIntentText()
         let wanted = prefs.value.lastSessionID.flatMap { id in
             sessions.contains { $0.id == id } ? id : nil
         }
@@ -593,6 +621,15 @@ final class AppModel: ObservableObject {
         if state.firstSequence == 0 { state.firstSequence = event.sequence }
         historyBySession[event.sessionId] = state
         markDirty(event.sessionId)
+
+        if event.type == "native.tasks" {
+            let list = (event.payload.list("tasks") ?? []).compactMap { item -> TaskRef? in
+                guard let id = item.text("id") else { return nil }
+                return TaskRef(id: id, kind: item.text("kind") ?? "", description: item.text("description") ?? "")
+            }
+            tasks[event.sessionId] = list
+        }
+        HistoryCache.save(event.sessionId, eventsBySession[event.sessionId] ?? [])
 
         if event.sessionId == selectedSessionId {
             if event.type == "native.capabilities", let list = event.payload.list("models") {

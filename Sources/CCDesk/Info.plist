@@ -43,6 +43,14 @@
 	</array>
 	<key>UIUserInterfaceStyle</key>
 	<string>Automatic</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>用语音给 Claude 下指令，录音只在本机识别。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>把你说的话转成文字发给会话，识别在本机完成。</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用 Face ID 解锁 App。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>从相册选图片作为附件发进会话。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>连接你自己部署在局域网或公网上的 CC Desk Tunnel 服务端。</string>
 	<key>NSAppTransportSecurity</key>

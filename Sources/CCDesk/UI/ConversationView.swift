@@ -29,6 +29,9 @@ struct ConversationView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         SessionHeaderBar(session: session)
+                        if let tasks = app.tasks[sessionId], !tasks.isEmpty {
+                            TaskListCard(tasks: tasks)
+                        }
                         if state.hasEarlier {
                             Button {
                                 app.loadEarlier()
@@ -318,7 +321,19 @@ struct TurnView: View {
             }
 
             if let answer = turn.answer {
-                MarkdownText(text: answer.text)
+                VStack(alignment: .leading, spacing: 6) {
+                    MarkdownText(text: answer.text)
+                    if app.prefs.value.speakReplies {
+                        Button {
+                            app.speaker.speak(answer.text)
+                        } label: {
+                            Label("朗读", systemImage: "speaker.wave.2")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             if let stats = turn.stats {
@@ -403,7 +418,12 @@ struct ItemView: View {
                     : Phrases.key("session:compact.done")
             ))
         case .tool:
-            ToolRowView(item: item, live: item.endedAt == nil && item.state == .running)
+            VStack(alignment: .leading, spacing: 8) {
+                ToolRowView(item: item, live: item.endedAt == nil && item.state == .running)
+                if item.endedAt != nil {
+                    ArtifactCard(item: item)
+                }
+            }
         case .notice:
             NoticeLine(item: item)
         case .user:

@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 struct FilesState {
     var server: Bool
@@ -181,6 +181,16 @@ final class FilesSession: ObservableObject {
             self.error = error.localizedDescription
             return nil
         }
+    }
+
+    func ensureDirectory(_ path: String) async throws {
+        guard let sftp else { throw SFTPError.protocolError("文件通道还没就绪") }
+        try await sftp.mkdir(path)
+    }
+
+    func upload(to path: String, data: Data) async throws {
+        guard let sftp else { throw SFTPError.protocolError("文件通道还没就绪") }
+        try await sftp.write(path, data: data)
     }
 
     func close() {
