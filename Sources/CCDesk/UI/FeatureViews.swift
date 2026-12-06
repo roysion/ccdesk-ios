@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: 命令面板
@@ -451,10 +451,25 @@ struct SchedulesView: View {
 struct PluginsView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var installing = false
+    @State private var showPicker = false
+    @State private var picked: URL?
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Button {
+                        showPicker = true
+                    } label: {
+                        Label("从文件安装插件…", systemImage: "plus.circle")
+                    }
+                    .disabled(!app.filesAvailable || installing)
+                } footer: {
+                    Text(app.filesAvailable
+                         ? "把 .mjs / .js 传到服务端数据目录的 plugins/ 下；服务端下次扫描时生效。"
+                         : "装插件要用「服务凭据直连」，并且服务端支持文件面板。")
+                }
                 if app.plugins.isEmpty {
                     EmptyHint(title: "没有插件", detail: "插件在服务端的 plugins 目录里", systemImage: "puzzlepiece")
                 }
@@ -478,6 +493,17 @@ struct PluginsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(Phrases.key("common:close")) { dismiss() }
+                }
+            }
+            .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item]) { result in
+                guard case .success(let url) = result else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url) else { return }
+                installing = true
+                Task {
+                    _ = await app.installPlugin(data, name: url.lastPathComponent)
+                    installing = false
                 }
             }
         }
@@ -524,9 +550,21 @@ struct LockOverlay: View {
         VStack(spacing: 16) {
             Mark(size: 64)
             Text("CC Desk 已上锁").font(.headline)
+            if let error = app.lock.error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
             Button("解锁") { app.lock.unlock() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+            Text("如果没反应：确认这台 iPhone 已经在「设置 → 面容 ID 与密码」里录过面容或密码")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemGroupedBackground))

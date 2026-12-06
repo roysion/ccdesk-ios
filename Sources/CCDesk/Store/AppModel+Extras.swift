@@ -201,6 +201,39 @@ extension AppModel {
         send("plugin.enable", ["id": id, "enabled": enabled])
     }
 
+    // MARK: 安装插件
+
+    /// 把插件文件传到服务端的 plugins 目录（`ready.files.dataDir` + `/plugins`）。
+    func installPlugin(_ data: Data, name: String) async -> Bool {
+        guard filesAvailable, let endpoint, let url = endpoint.serviceSocketURL,
+              let dataDir = filesState?.dataDir else {
+            notice = "装插件要用「服务凭据直连」，并且服务端支持文件面板。"
+            return false
+        }
+        let directory = dataDir.hasSuffix("/") ? dataDir + "plugins" : dataDir + "/plugins"
+        let remotePath = directory + "/" + name
+        let client = FilesSession()
+        client.start(url: url, connectionId: tunnelConnectionId, secret: tunnelSecret,
+                     pin: net.delegate.pin, target: "server")
+        defer { client.close() }
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if client.stage == .ready { break }
+            if client.stage == .failed { notice = client.error; return false }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        guard client.stage == .ready else { notice = "文件通道没建立起来。"; return false }
+        do {
+            try await client.ensureDirectory(directory)
+            try await client.upload(to: remotePath, data: data)
+            notice = "已装到服务端：\(remotePath)。服务端下次扫描插件时生效。"
+            return true
+        } catch {
+            notice = error.localizedDescription
+            return false
+        }
+    }
+
     // MARK: 附件上传（走文件面板那条 SSH/SFTP）
 
     /// 把一段数据传到会话所在电脑的项目目录下 `.ccdesk-uploads/`，返回远端路径。

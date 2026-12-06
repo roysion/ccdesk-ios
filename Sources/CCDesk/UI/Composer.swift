@@ -21,8 +21,11 @@ struct Composer: View {
         VStack(spacing: 6) {
             Divider()
             pills
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 6) {
                 modeMenu
+                voiceButton
+                photoButton
+                fileButton
                 field
                 actionButton
             }
@@ -91,29 +94,7 @@ struct Composer: View {
                     Chip(text: "\(row.label) \(row.percent)%",
                          tint: row.percent >= 90 ? Theme.danger : (row.percent >= 70 ? Theme.warn : .secondary))
                 }
-                Divider().frame(height: 16)
-                Button {
-                    app.toggleVoice { text in
-                        draft = (draft.isEmpty ? "" : draft + " ") + text
-                    }
-                } label: {
-                    Image(systemName: app.voiceRecording ? "mic.fill" : "mic")
-                        .font(.caption)
-                        .foregroundStyle(app.voiceRecording ? Theme.danger : .secondary)
-                }
-                .buttonStyle(.plain)
-                PhotosPicker(selection: $photo, matching: .images) {
-                    Image(systemName: "photo").font(.caption).foregroundStyle(.secondary)
-                }
-                Button {
-                    showFilePicker = true
-                } label: {
-                    Image(systemName: "paperclip").font(.caption).foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                if uploading {
-                    ProgressView().controlSize(.mini)
-                }
+
             }
             .padding(.horizontal, 12)
             .padding(.top, 6)
@@ -130,6 +111,48 @@ struct Composer: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var voiceButton: some View {
+        Button {
+            app.toggleVoice { text in
+                draft = (draft.isEmpty ? "" : draft + " ") + text
+            }
+        } label: {
+            Image(systemName: app.voiceRecording ? "mic.fill" : "mic")
+                .font(.system(size: 15))
+                .foregroundStyle(app.voiceRecording ? Theme.danger : .secondary)
+                .frame(width: 30, height: 34)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("语音输入")
+    }
+
+    private var photoButton: some View {
+        PhotosPicker(selection: $photo, matching: .images) {
+            Image(systemName: "photo")
+                .font(.system(size: 15))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, height: 34)
+        }
+        .accessibilityLabel("相册")
+    }
+
+    private var fileButton: some View {
+        Button {
+            showFilePicker = true
+        } label: {
+            if uploading {
+                ProgressView().controlSize(.mini).frame(width: 30, height: 34)
+            } else {
+                Image(systemName: "paperclip")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 30, height: 34)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("文件")
     }
 
     private var modeMenu: some View {

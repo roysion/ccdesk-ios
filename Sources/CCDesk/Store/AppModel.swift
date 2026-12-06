@@ -103,6 +103,8 @@ final class AppModel: ObservableObject {
     private var handshakeSent = false
     private var dirty = false
     private var flushTask: Task<Void, Never>?
+    private var lastSubscribe: [String: Date] = [:]
+    private var historyBusy: Set<String> = []
     private var childObservers: [AnyCancellable] = []
     private var handshakeAccepted = false
     private var fallbackAttempted = false
@@ -143,7 +145,9 @@ final class AppModel: ObservableObject {
     }
 
     func turns(_ sessionId: String) -> [Turn] {
-        let list = shown(sessionId)
+        // 只折最近这一段：更早的靠「载入更早」，不然大会话每帧都要重算上万条事件
+        let all = shown(sessionId)
+        let list = all.count > 2500 ? Array(all.suffix(2500)) : all
         let key = "\(list.count)-\(list.last?.sequence ?? 0)-\(list.last?.payload.text("text")?.count ?? 0)"
         if let cached = turnCache[sessionId], cached.key == key { return cached.turns }
         let built = Transcript.turns(list)
@@ -153,6 +157,10 @@ final class AppModel: ObservableObject {
 
     func history(_ sessionId: String) -> HistoryState {
         historyBySession[sessionId] ?? HistoryState()
+    }
+
+    func isLoadingHistory(_ sessionId: String) -> Bool {
+        historyBusy.contains(sessionId)
     }
 
     var activeSession: SessionInfo? {
@@ -429,6 +437,11 @@ final class AppModel: ObservableObject {
             plugins = (frame.list("plugins") ?? []).compactMap { PluginInfo($0) }
         case "usage.page":
             usageReport = UsageReport(frame.raw)
+        case "settings.state":
+            cliSettings = frame["values"] ?? .null
+        case "instructions.state":
+            instructionsText = frame.text("text") ?? instructionsText
+            instructionsVersion = frame.text("version") ?? instructionsVersion
         case "projects":
             projects = (frame.list("projects") ?? []).compactMap { ProjectInfo($0) }
         case "session.updated":
@@ -586,6 +599,7 @@ final class AppModel: ObservableObject {
         state.loaded = true
         state.loadingEarlier = false
         historyBySession[session.id] = state
+        historyBusy.remove(session.id)
         dirty = true
         revision &+= 1
     }
@@ -607,7 +621,7 @@ final class AppModel: ObservableObject {
         dirty = true
         guard flushTask == nil else { return }
         flushTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 120_000_000)
             guard let self else { return }
             self.flushTask = nil
             guard self.dirty else { return }

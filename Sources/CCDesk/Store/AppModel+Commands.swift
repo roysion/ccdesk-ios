@@ -12,7 +12,11 @@ extension AppModel {
         selectedSessionId = sessionId
         prefs.value.lastSessionID = sessionId
         attention.remove(sessionId)
+        // 3 秒内对同一条会话只订一次：界面里有两处会调 open，重复订阅会让服务端把上一次投递取消掉
+        if let last = lastSubscribe[sessionId], Date().timeIntervalSince(last) < 3 { return }
+        lastSubscribe[sessionId] = Date()
         let state = history(sessionId)
+        historyBusy.insert(sessionId)
         subscribe(sessionId, after: state.lastSequence, retries: 1)
         refreshStats(sessionId)
         refreshModels()
@@ -23,12 +27,18 @@ extension AppModel {
         send("session.subscribe", [
             "sessionId": sessionId,
             "afterSequence": after,
-        ], onFail: { [weak self] frame in
+        ], onOK: { [weak self] _ in
+            Task { @MainActor in self?.historyBusy.remove(sessionId) }
+        }, onFail: { [weak self] frame in
             Task { @MainActor in
                 guard let self else { return }
+                self.historyBusy.remove(sessionId)
                 let code = frame.text("code") ?? ""
-                if retries > 0, code == "history_stalled" || code == "history_cancelled" {
+                if retries > 0, code == "history_stalled" {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
                     self.subscribe(sessionId, after: after, retries: retries - 1)
+                } else if code == "history_cancelled" {
+                    // 自己取消的那次，不弹窗也不重试
                 } else {
                     self.notice = frame.text("phrase") ?? frame.text("message") ?? code
                 }
@@ -349,6 +359,17 @@ extension AppModel {
             "sessionId": terminal.sessionId,
             "terminalId": id,
             "data": text + "\r",
+        ])
+    }
+
+    /// 原样发一串字节（方向键、Esc、Ctrl-C 之类）。
+    func terminalSend(_ sequence: String) {
+        guard let terminal, let id = terminal.terminalId, terminal.alive else { return }
+        sendRaw([
+            "type": "terminal.input",
+            "sessionId": terminal.sessionId,
+            "terminalId": id,
+            "data": sequence,
         ])
     }
 

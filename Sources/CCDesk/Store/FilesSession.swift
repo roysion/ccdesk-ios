@@ -75,11 +75,13 @@ final class FilesSession: ObservableObject {
         socket = raw
         raw.onOpened = { [weak self] in
             guard let self, let pending = self.pending else { return }
-            raw.send(text: Self.json([
+            let payload = Self.json([
                 "type": "files.attach",
                 "connectionId": pending.connectionId,
                 "secret": pending.secret,
-            ]))
+            ])
+            self.log.append("通道已开，发 files.attach（connectionId \(pending.connectionId.prefix(8))…，密钥 \(pending.secret.count) 字符）")
+            raw.send(text: payload)
             self.beginSSH(over: raw)
         }
         raw.onBytes = { [weak self] data in
@@ -87,8 +89,16 @@ final class FilesSession: ObservableObject {
         }
         raw.onClosed = { [weak self] code, reason in
             guard let self else { return }
+            self.log.append("通道关闭：\(code) \(reason)")
             if self.stage != .failed {
-                self.fail(reason.isEmpty ? "连接断开（\(code)）" : "连接断开（\(code)）\(reason)")
+                let hint: String
+                switch code {
+                case 4004: hint = "服务端不认识这条通道密钥（先断开重连一次，让 tunnel.offer 重新下发）"
+                case 4001: hint = "会话过期或被撤销"
+                case 4003: hint = "服务端不接受这类帧"
+                default: hint = reason.isEmpty ? "连接断开（\(code)）" : "连接断开（\(code)）\(reason)"
+                }
+                self.fail(hint)
             }
         }
         raw.open(url)

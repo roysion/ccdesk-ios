@@ -53,16 +53,23 @@ enum HistoryCache {
 
     private static var lastSaved: [String: Date] = [:]
 
-    /// 事件很密，最多每 2 秒落一次盘。
+    /// 事件很密，最多每 2 秒落一次盘，而且不占主线程。
     static func saveThrottled(_ sessionId: String, _ events: [SessionEvent]) {
         let now = Date()
         if let last = lastSaved[sessionId], now.timeIntervalSince(last) < 2 { return }
         lastSaved[sessionId] = now
-        save(sessionId, events)
+        let snapshot = events.count > 400 ? Array(events.suffix(400)) : events
+        DispatchQueue.global(qos: .utility).async {
+            write(sessionId, snapshot)
+        }
     }
 
     static func save(_ sessionId: String, _ events: [SessionEvent], limit: Int = 400) {
         let slice = events.count > limit ? Array(events.suffix(limit)) : events
+        write(sessionId, slice)
+    }
+
+    private static func write(_ sessionId: String, _ slice: [SessionEvent]) {
         var array: [JSONValue] = []
         for event in slice {
             array.append(.object([

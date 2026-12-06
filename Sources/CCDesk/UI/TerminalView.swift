@@ -87,16 +87,49 @@ struct TerminalView: View {
     }
 
     private var quickRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                quick("ls -la")
-                quick("pwd")
-                quick("git status")
-                quick("tail -n 50")
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    key("⏎", "\r")
+                    key("Esc", "\u{1B}")
+                    key("↑", "\u{1B}[A")
+                    key("↓", "\u{1B}[B")
+                    key("Tab", "\t")
+                    key("^C", "\u{3}")
+                    key("y", "y")
+                    key("n", "n")
+                }
+                .padding(.horizontal, 12)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    quick("ls -la")
+                    quick("pwd")
+                    quick("git status")
+                    quick("tail -n 50")
+                }
+                .padding(.horizontal, 12)
+            }
+            Text("这里跑的是会话所在电脑上的 Claude Code 交互界面（所以会出现「信任这个文件夹」之类的选择）：方向键选、⏎ 确认、^C 中断。")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 12)
         }
+        .padding(.vertical, 6)
+    }
+
+    private func key(_ label: String, _ sequence: String) -> some View {
+        Button {
+            app.terminalSend(sequence)
+        } label: {
+            Text(label)
+                .font(.system(.caption, design: .monospaced))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(Theme.code, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!(terminal?.alive ?? false))
     }
 
     private func quick(_ text: String) -> some View {

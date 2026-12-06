@@ -118,16 +118,18 @@ struct SettingsView: View {
     private var syncSection: some View {
         Section {
             ForEach(app.devices) { device in
+                let mine = device.id == app.prefs.value.deviceID
                 HStack(spacing: 8) {
-                    StatusDot(tone: device.ready ? .ok : .off)
+                    StatusDot(tone: mine ? .idle : (device.ready ? .ok : .warn))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(device.isServer ? Phrases.key("common:device.server") : device.name)
+                        Text(device.isServer ? Phrases.key("common:device.server")
+                             : (mine ? "这台手机（只做屏幕）" : device.name))
                         Text(device.platform ?? "—")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(device.ready ? Phrases.key("nav:online") : Phrases.key("nav:offline"))
+                    Text(mine ? "不执行命令" : (device.ready ? Phrases.key("nav:online") : "已连接 · 执行通道未就绪"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

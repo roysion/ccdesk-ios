@@ -48,6 +48,11 @@ struct FilesView: View {
                         } label: {
                             Label("握手日志", systemImage: "text.alignleft")
                         }
+                        Button {
+                            app.openFiles(target: target)
+                        } label: {
+                            Label("重连文件通道", systemImage: "arrow.triangle.2.circlepath")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }

@@ -130,6 +130,10 @@ struct DeviceShell: View {
         }
         .onChange(of: scenePhase) { _, phase in
             // 回到前台时，通道多半已经被系统收走了
+            if phase == .background {
+                app.lock.lockIfNeeded()
+                return
+            }
             guard phase == .active else { return }
             if case .failed = app.phase {
                 Task {

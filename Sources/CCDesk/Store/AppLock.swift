@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 import LocalAuthentication
 import SwiftUI
 
@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class AppLock: ObservableObject {
     @Published private(set) var locked = false
+    @Published var error: String?
     private var wanted = false
 
     func configure(_ enabled: Bool) {
@@ -23,10 +24,16 @@ final class AppLock: ObservableObject {
         guard locked else { return }
         let context = LAContext()
         context.localizedFallbackTitle = "用密码"
+        error = nil
         Task {
-            let ok = (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
-                                                        localizedReason: "解锁 CC Desk")) ?? false
-            if ok { locked = false }
+            do {
+                let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication,
+                                                          localizedReason: "解锁 CC Desk")
+                if ok { locked = false }
+                else { error = "没有通过验证。" }
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 
