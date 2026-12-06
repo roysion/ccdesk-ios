@@ -361,12 +361,12 @@ final class SSHClient {
             hash.update(data: lengthPrefixed(hostKey))
             hash.update(data: lengthPrefixed(stripZeros(publicKey)))
             hash.update(data: lengthPrefixed(serverPublic))
-            hash.update(data: lengthPrefixed(mpint))
+            hash.update(data: Data(mpint))
             let H = [UInt8](hash.finalize())
             sessionID = H
 
             // 密钥派生（RFC 4253）：secret 在哈希里是「长度 + mpint 字节」
-            let secretBlock = [UInt8](lengthPrefixed(mpint))
+            let secretBlock = mpint
             let ivC2S = derive(secretBlock, H, "A", 12)
             let ivS2C = derive(secretBlock, H, "B", 12)
             let keyC2S = derive(secretBlock, H, "C", 16)
