@@ -141,6 +141,25 @@ extension AppModel {
         }
     }
 
+    /// 在指定的文件夹（手机上任选的路径）里开一条会话。
+    func createSession(title: String, path: String, deviceId: String) {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTitle = name.isEmpty ? Phrases.key("session:empty.title") : name
+        send("session.create", [
+            "title": finalTitle,
+            "projectPath": path,
+            "deviceId": deviceId,
+        ], onOK: { [weak self] frame in
+            Task { @MainActor in
+                if let id = frame.text("sessionId") { self?.open(sessionId: id) }
+            }
+        }, onFail: { [weak self] frame in
+            Task { @MainActor in
+                self?.notice = frame.text("phrase") ?? frame.text("message") ?? frame.text("code")
+            }
+        })
+    }
+
     func rename(_ session: SessionInfo, to title: String) {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }

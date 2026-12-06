@@ -23,6 +23,38 @@ extension AppModel {
         }
     }
 
+    // MARK: 语音
+
+    func toggleVoice(_ apply: @escaping (String) -> Void) {
+        voice.toggle(prefs.value.voiceLocale, onText: apply)
+    }
+
+    var voiceRecording: Bool { voice.recording }
+
+    // MARK: 锁屏 / 灵动岛
+
+    func syncLiveActivity(_ session: SessionInfo) {
+        let run = session.activeRun
+        let waiting = run?.status == "awaiting_approval"
+        RunActivity.sync(
+            sessionId: session.id,
+            title: session.title,
+            status: waitText(run),
+            detail: projectName(session),
+            waiting: waiting,
+            running: run != nil
+        )
+    }
+
+    private func waitText(_ run: RunRef?) -> String {
+        guard let run else { return "已结束" }
+        if run.status == "awaiting_approval" {
+            return run.waiting == "question" ? "在等你回答" : "在等你审批"
+        }
+        if run.waiting == "background" { return "后台任务" }
+        return "运行中"
+    }
+
     // MARK: Siri / 快捷指令
 
     func consumeIntentText() {

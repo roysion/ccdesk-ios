@@ -1,4 +1,5 @@
-﻿import Foundation
+﻿import Combine
+import Foundation
 import SwiftUI
 
 enum Phase: Equatable {
@@ -102,12 +103,22 @@ final class AppModel: ObservableObject {
     private var handshakeSent = false
     private var dirty = false
     private var flushTask: Task<Void, Never>?
+    private var childObservers: [AnyCancellable] = []
     private var handshakeAccepted = false
     private var fallbackAttempted = false
 
     init() {
         NotificationRouter.shared.configure()
         lock.configure(prefs.value.appLock)
+        // 子对象（设置、定时任务、语音、锁、文件）变了，也让观察 AppModel 的界面重画
+        let children: [ObservableObjectPublisher] = [
+            prefs.objectWillChange, schedules.objectWillChange,
+            voice.objectWillChange, lock.objectWillChange, files.objectWillChange,
+        ]
+        for publisher in children {
+            publisher.sink { [weak self] in self?.objectWillChange.send() }
+                .store(in: &childObservers)
+        }
         net.onFrame = { [weak self] frame in self?.handle(frame) }
         net.onOpened = { [weak self] in self?.socketOpened() }
         net.onClosed = { [weak self] code, reason in self?.socketClosed(code: code, reason: reason) }
@@ -516,6 +527,7 @@ final class AppModel: ObservableObject {
         sessions.sort { $0.updatedAt > $1.updatedAt }
         turnCache.removeValue(forKey: session.id)
         trackAttention(session)
+        syncLiveActivity(session)
     }
 
     /// 别的电脑上跑到等你处理时，列表上要能立刻看出来（这里只标记，提醒由 `SessionAttention` 发）。

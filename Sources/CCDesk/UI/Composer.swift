@@ -93,13 +93,13 @@ struct Composer: View {
                 }
                 Divider().frame(height: 16)
                 Button {
-                    app.voice.toggle(app.prefs.value.voiceLocale) { text in
+                    app.toggleVoice { text in
                         draft = (draft.isEmpty ? "" : draft + " ") + text
                     }
                 } label: {
-                    Image(systemName: app.voice.recording ? "mic.fill" : "mic")
+                    Image(systemName: app.voiceRecording ? "mic.fill" : "mic")
                         .font(.caption)
-                        .foregroundStyle(app.voice.recording ? Theme.danger : .secondary)
+                        .foregroundStyle(app.voiceRecording ? Theme.danger : .secondary)
                 }
                 .buttonStyle(.plain)
                 PhotosPicker(selection: $photo, matching: .images) {

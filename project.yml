@@ -1,4 +1,4 @@
-name: CCDesk
+﻿name: CCDesk
 options:
   bundleIdPrefix: com.ccdesk
   deploymentTarget:
@@ -23,6 +23,10 @@ targets:
       - path: Sources/CCDesk
         excludes:
           - "Info.plist"
+      - path: Sources/CCDeskActivity/ActivityAttributes.swift
+    dependencies:
+      - target: CCDeskWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ccdesk.remote
@@ -36,6 +40,26 @@ targets:
         DEVELOPMENT_TEAM: ""
         SUPPORTS_MACCATALYST: "NO"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
+
+  CCDeskWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/CCDeskActivity
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ccdesk.remote.widgets
+        PRODUCT_NAME: CCDeskWidgets
+        INFOPLIST_FILE: Sources/CCDeskActivity/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
 
 schemes:
   CCDesk:

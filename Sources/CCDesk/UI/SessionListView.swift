@@ -379,6 +379,9 @@ struct NewSessionView: View {
 
     @State private var title = ""
     @State private var target = ""
+    @State private var customPath = ""
+    @State private var customDevice = ""
+    @State private var picking = false
 
     private var projects: [ProjectInfo] { app.projects }
 
@@ -400,14 +403,51 @@ struct NewSessionView: View {
                 Text("手机没有自己的项目目录：要么在服务端容器里跑，要么放进某台在线电脑已有的项目。")
             }
             Section {
+                if customPath.isEmpty {
+                    Button {
+                        picking = true
+                    } label: {
+                        Label("选一个文件夹…", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(!app.filesAvailable)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(customPath).font(.system(.caption, design: .monospaced)).lineLimit(2)
+                        HStack {
+                            Text(app.deviceName(customDevice)).font(.caption2).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("换一个") { picking = true }
+                                .font(.caption)
+                        }
+                    }
+                }
+            } header: {
+                Text("或者自己选一个文件夹")
+            } footer: {
+                Text(app.filesAvailable
+                     ? "在服务端或某台在线电脑上浏览，选中哪个目录就在哪儿开会话。"
+                     : "自选文件夹要用「服务凭据直连」，并且服务端支持文件面板。")
+            }
+            Section {
                 Button {
-                    let project = projects.first { $0.id == target }
-                    app.createSession(title: title, project: project)
+                    if !customPath.isEmpty {
+                        app.createSession(title: title, path: customPath, deviceId: customDevice)
+                    } else {
+                        let project = projects.first { $0.id == target }
+                        app.createSession(title: title, project: project)
+                    }
                     onCreated(nil)
                 } label: {
                     Text("新建").frame(maxWidth: .infinity)
                 }
                 .disabled(!app.phase.isReady)
+            }
+            .sheet(isPresented: $picking) {
+                FolderPickerView { path, device in
+                    customPath = path
+                    customDevice = device
+                    picking = false
+                }
             }
         }
         .navigationTitle("新建会话")
