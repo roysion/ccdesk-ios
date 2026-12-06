@@ -250,9 +250,15 @@ final class SSHClient {
     private func sendPacket(_ payload: [UInt8]) {
         var body: [UInt8] = [0]  // 占位：padding 长度
         body.append(contentsOf: payload)
-        let blockSize = outbound == nil ? 8 : 16
-        var padLen = blockSize - ((body.count + 4) % blockSize)
-        if padLen < 4 { padLen += blockSize }
+        var padLen: Int
+        if outbound == nil {
+            padLen = 8 - ((body.count + 4) % 8)
+            if padLen < 4 { padLen += 8 }
+        } else {
+            // ssh2 的做法：让「加密部分」对齐 16（不是整个包）
+            padLen = 16 - ((body.count) % 16)
+            if padLen < 4 { padLen += 16 }
+        }
         body[0] = UInt8(padLen)
         for _ in 0..<padLen { body.append(UInt8.random(in: 0...255)) }
 
@@ -388,7 +394,9 @@ final class SSHClient {
         var service = ByteWriter()
         service.byte(5)
         service.string("ssh-userauth")
+        note("发送 SERVICE_REQUEST（第一个加密包）")
         sendPacket(service.bytes)
+        note("已发，等 SERVICE_ACCEPT")
         _ = try await waitFor(6, timeout: 15)
 
         var auth = ByteWriter()
