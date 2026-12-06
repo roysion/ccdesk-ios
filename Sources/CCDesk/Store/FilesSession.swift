@@ -168,7 +168,22 @@ final class FilesSession: ObservableObject {
             let root = try await sftp.realpath(".")
             var start = root
             if let wanted = wantedPath, !wanted.isEmpty {
-                start = (try? await sftp.realpath(wanted)) ?? wanted
+                // Windows 那边的 sftp-server 对路径形态挑得很：/d/x、d:/x、D:/x 都试一遍
+                var candidates: [String] = [wanted]
+                if wanted.hasPrefix("/"), wanted.count > 2 {
+                    let slashDrive = String(wanted.prefix(2))          // "/d"
+                    let rest = String(wanted.dropFirst(2))             // "/ccdesk/…"
+                    let drive = String(slashDrive.dropFirst())         // "d"
+                    candidates.append(drive + ":" + rest)
+                    candidates.append(drive.uppercased() + ":" + rest)
+                    candidates.append(slashDrive.uppercased() + rest)
+                }
+                for candidate in candidates {
+                    if let resolved = try? await sftp.realpath(candidate), !resolved.isEmpty {
+                        start = Self.normalise(resolved)
+                        break
+                    }
+                }
             }
             path = start
             entries = try await sftp.list(start)
@@ -260,6 +275,16 @@ final class FilesSession: ObservableObject {
         path = ""
         busy = false
         downloading = nil
+    }
+
+    /// `/c:/d/x` 这种 MSYS 写法还原成 `/c/d/x`。
+    static func normalise(_ path: String) -> String {
+        if path.count >= 3, path.hasPrefix("/"), path[path.index(path.startIndex, offsetBy: 2)] == ":" {
+            var copy = path
+            copy.remove(at: copy.index(copy.startIndex, offsetBy: 2))
+            return copy
+        }
+        return path
     }
 
     private func fail(_ text: String) {
