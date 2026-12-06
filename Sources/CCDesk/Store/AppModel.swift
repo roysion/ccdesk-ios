@@ -103,8 +103,8 @@ final class AppModel: ObservableObject {
     private var handshakeSent = false
     private var dirty = false
     private var flushTask: Task<Void, Never>?
-    private var lastSubscribe: [String: Date] = [:]
-    private var historyBusy: Set<String> = []
+    var lastSubscribe: [String: Date] = [:]
+    var historyBusy: Set<String> = []
     private var childObservers: [AnyCancellable] = []
     private var handshakeAccepted = false
     private var fallbackAttempted = false
