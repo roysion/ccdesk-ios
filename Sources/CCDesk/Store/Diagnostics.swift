@@ -49,7 +49,7 @@ struct DiagnosticsView: View {
     @EnvironmentObject private var app: AppModel
     @State private var share: String?
 
-    @State private var shareURL: URL?
+    @State private var shareItem: LogFile?
     private var diagnostics: Diagnostics { Diagnostics.shared }
 
     /// 把日志写成 txt，交给系统分享（存「文件」、发微信都行）。
@@ -59,9 +59,11 @@ struct DiagnosticsView: View {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("ccdesk-log-\(stamp)")
             .appendingPathExtension("txt")
-        let head = "CC Desk 诊断日志 \(Date())\n版本 \(Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"] as? String ?? \"?\") (\(Bundle.main.infoDictionary?[\"CFBundleVersion\"] as? String ?? \"?\"))\n\n"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        let head = "CC Desk 诊断日志 \(Date())\n版本 \(short) (\(build))\n\n"
         try? (head + diagnostics.report).write(to: url, atomically: true, encoding: .utf8)
-        shareURL = url
+        shareItem = LogFile(url: url)
     }
 
     var body: some View {
@@ -100,8 +102,8 @@ struct DiagnosticsView: View {
             }
         }
         .navigationTitle("诊断")
-        .sheet(item: $shareURL) { url in
-            ShareSheet(items: [url])
+        .sheet(item: $shareItem) { item in
+            ShareSheet(items: [item.url])
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -119,16 +121,7 @@ struct DiagnosticsView: View {
         }
     }
 }
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-extension URL: Identifiable {
-    public var id: String { absoluteString }
+struct LogFile: Identifiable {
+    let id = UUID()
+    let url: URL
 }
