@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 import SwiftUI
 
 /// 就地诊断：把收到的帧、连接的开关、文件通道的每一步记下来，界面上能看、能复制。
@@ -49,7 +49,20 @@ struct DiagnosticsView: View {
     @EnvironmentObject private var app: AppModel
     @State private var share: String?
 
+    @State private var shareURL: URL?
     private var diagnostics: Diagnostics { Diagnostics.shared }
+
+    /// 把日志写成 txt，交给系统分享（存「文件」、发微信都行）。
+    private func exportTxt() {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+            .replacingOccurrences(of: ":", with: "-")
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ccdesk-log-\(stamp)")
+            .appendingPathExtension("txt")
+        let head = "CC Desk 诊断日志 \(Date())\n版本 \(Bundle.main.infoDictionary?[\"CFBundleShortVersionString\"] as? String ?? \"?\") (\(Bundle.main.infoDictionary?[\"CFBundleVersion\"] as? String ?? \"?\"))\n\n"
+        try? (head + diagnostics.report).write(to: url, atomically: true, encoding: .utf8)
+        shareURL = url
+    }
 
     var body: some View {
         List {
@@ -87,10 +100,14 @@ struct DiagnosticsView: View {
             }
         }
         .navigationTitle("诊断")
+        .sheet(item: $shareURL) { url in
+            ShareSheet(items: [url])
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("复制全部") { UIPasteboard.general.string = diagnostics.report }
+                    Button("导出为 txt") { exportTxt() }
                     Button("清空") { diagnostics.clear() }
                     Button("重新订阅当前会话") {
                         if let id = app.selectedSessionId { app.forceResubscribe(id) }
@@ -101,4 +118,17 @@ struct DiagnosticsView: View {
             }
         }
     }
+}
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+extension URL: Identifiable {
+    public var id: String { absoluteString }
 }

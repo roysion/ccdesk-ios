@@ -627,7 +627,17 @@ final class AppModel: ObservableObject {
         turnCache.removeValue(forKey: session.id)
 
         var state = historyBySession[session.id] ?? HistoryState()
-        state.firstSequence = frame.int("firstSequence") ?? (list.first?.sequence ?? 0)
+        // 追加式快照（events=0）会带 firstSequence=0，不能拿它覆盖手里已有的起点，
+        // 否则再翻页会变成 sequence < 1 —— 永远是空页。
+        let incomingFirst = frame.int("firstSequence") ?? 0
+        if incomingFirst > 0 {
+            state.firstSequence = incomingFirst
+        } else if let firstHeld = list.first?.sequence {
+            state.firstSequence = firstHeld
+        }
+        if mode != "append" || !incoming.isEmpty {
+            state.hasEarlier = frame.bool("hasEarlier") ?? state.hasEarlier
+        }
         state.lastSequence = max(frame.int("lastSequence") ?? 0, list.last?.sequence ?? 0)
         state.hasEarlier = frame.bool("hasEarlier") ?? false
         state.loaded = true
