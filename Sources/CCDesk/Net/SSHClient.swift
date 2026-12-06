@@ -426,12 +426,13 @@ final class SSHClient {
         let confirmation = try await waitFor(91, timeout: 15)
         var reader = ByteReader(bytes: confirmation)
         _ = try reader.byte()
-        remoteChannel = try reader.uint32()
+        _ = try reader.uint32()          // recipient：我们自己的通道号
+        remoteChannel = try reader.uint32()   // sender：对端的通道号
         remoteWindow = try reader.uint32()
         remotePacket = try reader.uint32()
         sendWindow = remoteWindow
         sendPacket = min(max(1, remotePacket), 32 * 1024)
-        note("通道已打开")
+        note("通道已打开 remoteWindow=\(remoteWindow) remotePacket=\(remotePacket)")
         onReady?()
     }
 
