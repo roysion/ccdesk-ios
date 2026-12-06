@@ -88,7 +88,7 @@ final class SFTPClient {
     }
 
     func start() async throws {
-        let (type, reader) = try await request(1) { _ in }   // INIT
+        let (type, reader) = try await request(1) { writer in writer.uint32(3) }   // INIT + 版本 3
         guard type == 2 else { throw SFTPError.protocolError("期望 VERSION") }
         var copy = reader
         let version = try copy.uint32()

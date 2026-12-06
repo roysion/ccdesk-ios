@@ -422,6 +422,30 @@ extension AppModel {
                     pin: net.delegate.pin, target: target)
     }
 
+    /// 只看某条会话的工作目录：目标就是那台电脑，路径就是 projectPath。
+    func openFiles(for session: SessionInfo) {
+        guard filesAvailable, let endpoint, let url = endpoint.serviceSocketURL else {
+            notice = "文件要用「服务凭据直连」，并且服务端支持文件面板（0.3.17 起）。"
+            return
+        }
+        let target = (session.device?.id == serverDeviceId || session.device == nil)
+            ? "server" : (session.device?.id ?? "server")
+        files.reset()
+        files.start(url: url, connectionId: tunnelConnectionId, secret: tunnelSecret,
+                    pin: net.delegate.pin, target: target)
+        files.wantedPath = Self.remotePath(session.projectPath)
+    }
+
+    /// Windows 路径转成 SFTP 服务器认的写法（/d/work/x）。
+    static func remotePath(_ path: String) -> String {
+        var base = path
+        if base.count >= 2, base[base.index(base.startIndex, offsetBy: 1)] == ":" {
+            let drive = base.prefix(1).lowercased()
+            base = "/" + drive + base.dropFirst(2).replacingOccurrences(of: "\\", with: "/")
+        }
+        return base.replacingOccurrences(of: "\\", with: "/")
+    }
+
     func closeFiles() {
         files.close()
     }

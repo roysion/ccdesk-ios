@@ -15,6 +15,7 @@ struct ConversationView: View {
     @State private var moving = false
     @State private var shareURL: URL?
     @State private var showTerminal = false
+    @State private var showFiles = false
     @State private var pageCount = 30
 
     private let bottomID = "bottom"
@@ -57,6 +58,7 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $showQuota) { NavigationStack { QuotaView() } }
         .sheet(isPresented: $showTerminal) { TerminalView() }
+        .sheet(isPresented: $showFiles) { NavigationStack { FilesView(session: app.files) } }
         .sheet(isPresented: $showStats) {
             if let session { NavigationStack { SessionStatsView(session: session) } }
         }
@@ -216,10 +218,16 @@ struct ConversationView: View {
             }
             if app.desktopCommandsAvailable {
                 Button {
+                    app.openFiles(for: session)
+                    showFiles = true
+                } label: {
+                    Label("文件", systemImage: "folder")
+                }
+                Button {
                     app.openTerminal()
                     showTerminal = true
                 } label: {
-                    Label("终端（取文件用）", systemImage: "terminal")
+                    Label("终端", systemImage: "terminal")
                 }
                 Button {
                     app.fork(session)

@@ -58,6 +58,8 @@ final class FilesSession: ObservableObject {
     private var sftp: SFTPClient?
     private var pending: (url: URL, connectionId: String, secret: String, pin: String?, target: String)?
     private var beginning = false
+    /// 就绪后先打开这个目录（会话的文件视图用）。
+    var wantedPath: String?
     private var received = 0
 
     var canGoUp: Bool { path != "/" && !path.isEmpty }
@@ -164,8 +166,12 @@ final class FilesSession: ObservableObject {
             try await ssh.requestSFTP(target: pending.target)
             try await sftp.start()
             let root = try await sftp.realpath(".")
-            path = root
-            entries = try await sftp.list(root)
+            var start = root
+            if let wanted = wantedPath, !wanted.isEmpty {
+                start = (try? await sftp.realpath(wanted)) ?? wanted
+            }
+            path = start
+            entries = try await sftp.list(start)
             stage = .ready
             error = nil
         } catch {
