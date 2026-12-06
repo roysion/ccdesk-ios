@@ -9,6 +9,7 @@ struct Composer: View {
 
     @FocusState private var focused: Bool
     @State private var showFilePicker = false
+    @State private var showPhotoPicker = false
     @State private var photo: PhotosPickerItem?
     @State private var uploading = false
 
@@ -38,6 +39,7 @@ struct Composer: View {
             }
         }
         .background(.bar)
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photo, matching: .images)
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
             guard case .success(let urls) = result, let url = urls.first else { return }
             let access = url.startAccessingSecurityScopedResource()
@@ -114,7 +116,9 @@ struct Composer: View {
 
     private var attachMenu: some View {
         Menu {
-            PhotosPicker(selection: $photo, matching: .images) {
+            Button {
+                showPhotoPicker = true
+            } label: {
                 Label("从相册选图片", systemImage: "photo")
             }
             Button {

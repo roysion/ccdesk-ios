@@ -10,6 +10,8 @@ struct FolderPickerView: View {
     @State private var target = "server"
     @State private var session: FilesSession?
     @State private var problem: String?
+    @State private var manual = ""
+    @State private var typing = false
 
     var body: some View {
         NavigationStack {
@@ -74,7 +76,23 @@ struct FolderPickerView: View {
     @ViewBuilder
     private var list: some View {
         if let problem {
-            EmptyHint(title: "用不了", detail: problem, systemImage: "exclamationmark.triangle")
+            VStack(spacing: 14) {
+                EmptyHint(title: "浏览不了", detail: problem, systemImage: "exclamationmark.triangle")
+                TextField("直接填路径，例如 /srv/app", text: $manual)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.caption, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 24)
+                Button("用这个路径") {
+                    let path = manual.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !path.isEmpty else { return }
+                    onPick(path, deviceId)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(manual.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
         } else if let session {
             if session.stage == .failed {
                 EmptyHint(title: "打不开这个位置", detail: session.error, systemImage: "exclamationmark.triangle")

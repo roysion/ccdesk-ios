@@ -382,6 +382,7 @@ struct NewSessionView: View {
     @State private var customPath = ""
     @State private var customDevice = ""
     @State private var picking = false
+    @State private var manualPath = ""
 
     private var projects: [ProjectInfo] { app.projects }
 
@@ -407,9 +408,15 @@ struct NewSessionView: View {
                     Button {
                         picking = true
                     } label: {
-                        Label("选一个文件夹…", systemImage: "folder.badge.plus")
+                        Label("浏览并选择文件夹…", systemImage: "folder.badge.plus")
                     }
-                    .disabled(!app.filesAvailable)
+                    TextField("或者直接填那台机器上的路径", text: $manualPath)
+                        .font(.system(.caption, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onChange(of: manualPath) { _, value in
+                            if !value.isEmpty { customPath = value; customDevice = app.serverDeviceId }
+                        }
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(customPath).font(.system(.caption, design: .monospaced)).lineLimit(2)

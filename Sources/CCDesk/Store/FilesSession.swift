@@ -58,6 +58,7 @@ final class FilesSession: ObservableObject {
     private var sftp: SFTPClient?
     private var pending: (url: URL, connectionId: String, secret: String, pin: String?, target: String)?
     private var beginning = false
+    private var received = 0
 
     var canGoUp: Bool { path != "/" && !path.isEmpty }
 
@@ -86,7 +87,13 @@ final class FilesSession: ObservableObject {
             self.beginSSH(over: raw)
         }
         raw.onBytes = { [weak self] data in
-            self?.ssh?.receive(data)
+            guard let self else { return }
+            if self.received == 0 {
+                let head = String(decoding: data.prefix(32), as: UTF8.self)
+                Diagnostics.shared.note("文件：收到首包 \(data.count)B「\(head)」")
+            }
+            self.received += data.count
+            self.ssh?.receive(data)
         }
         raw.onClosed = { [weak self] code, reason in
             guard let self else { return }
@@ -104,6 +111,16 @@ final class FilesSession: ObservableObject {
             }
         }
         raw.open(url)
+        let attempt = received
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, self.stage != .ready, self.stage != .failed else { return }
+            guard self.received == attempt else { return }
+            Diagnostics.shared.note("文件：3 秒无字节，重开连接")
+            self.log.append("3 秒没收到服务端的 SSH 版本行，重开一次")
+            self.start(url: url, connectionId: connectionId, secret: secret,
+                       pin: pin, target: self.pending?.target ?? target)
+        }
     }
 
     private func beginSSH(over raw: RawSocket) {

@@ -15,8 +15,10 @@ extension AppModel {
         // 3 秒内对同一条会话只订一次：界面里有两处会调 open，重复订阅会让服务端把上一次投递取消掉
         if let last = lastSubscribe[sessionId], Date().timeIntervalSince(last) < 3 { return }
         lastSubscribe[sessionId] = Date()
+        primeFromCache(sessionId)
         let state = history(sessionId)
         historyBusy.insert(sessionId)
+        Diagnostics.shared.note("订阅 \(sessionId.prefix(8)) after=\(state.lastSequence)")
         subscribe(sessionId, after: state.lastSequence, retries: 1)
         armHistoryTimeout(sessionId)
         refreshStats(sessionId)

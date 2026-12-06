@@ -163,6 +163,21 @@ final class AppModel: ObservableObject {
         historyBusy.contains(sessionId)
     }
 
+    /// 打开会话前先铺本地缓存：断网/慢网也能立刻看到内容。
+    func primeFromCache(_ sessionId: String) {
+        guard (eventsBySession[sessionId] ?? []).isEmpty else { return }
+        let cached = HistoryCache.load(sessionId)
+        guard !cached.isEmpty else { return }
+        eventsBySession[sessionId] = cached
+        var state = historyBySession[sessionId] ?? HistoryState()
+        state.firstSequence = cached.first?.sequence ?? 0
+        state.lastSequence = cached.last?.sequence ?? 0
+        state.loaded = true
+        historyBySession[sessionId] = state
+        revision &+= 1
+        Diagnostics.shared.note("缓存：\(sessionId.prefix(8)) 载入 \(cached.count) 条（到 \(state.lastSequence)）")
+    }
+
     /// 订阅了却迟迟没有快照：丢掉本地游标，从头再订一次。
     func armHistoryTimeout(_ sessionId: String) {
         Task { [weak self] in
@@ -602,7 +617,10 @@ final class AppModel: ObservableObject {
         let reset = frame.bool("reset") ?? false
         upsert(session)
 
-        let held = (mode == "replace" || reset) ? [] : (eventsBySession[session.id] ?? [])
+        let previous = eventsBySession[session.id] ?? []
+        // 服务端可能因为「客户端已经是最新的」而回一个空的 replace —— 那种情况不能把手里的内容清掉
+        let shouldReplace = (mode == "replace" || reset) && !(incoming.isEmpty && !previous.isEmpty)
+        let held = shouldReplace ? [] : previous
         let list = mode == "prepend" ? merge(incoming, held) : merge(held, incoming)
         eventsBySession[session.id] = list
         liveBySession.removeValue(forKey: session.id)
@@ -616,6 +634,15 @@ final class AppModel: ObservableObject {
         state.loadingEarlier = false
         historyBySession[session.id] = state
         historyBusy.remove(session.id)
+        if list.isEmpty, state.hasEarlier, state.firstSequence > 1 {
+            Diagnostics.shared.note("快照是空的，自动向前翻页 \(session.id.prefix(8))")
+            send("session.history", [
+                "sessionId": session.id,
+                "beforeSequence": max(1, state.firstSequence),
+                "afterSequence": state.lastSequence,
+            ])
+        }
+        Diagnostics.shared.note("快照 \(session.id.prefix(8)) mode=\(mode) events=\(incoming.count) first=\(state.firstSequence) last=\(state.lastSequence) 更早=\(state.hasEarlier ? 1 : 0) 库里=\(list.count)")
         dirty = true
         revision &+= 1
     }
