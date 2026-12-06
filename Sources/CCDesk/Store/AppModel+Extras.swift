@@ -55,6 +55,16 @@ extension AppModel {
         return "运行中"
     }
 
+    // MARK: 从别的 App 分享进来
+
+    func handleIncoming(_ url: URL) {
+        guard url.scheme == "ccdesk" else { return }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        guard let text = items.first(where: { $0.name == "text" })?.value, !text.isEmpty else { return }
+        PendingIntentText.value = text
+        if phase.isReady { consumeIntentText() }
+    }
+
     // MARK: Siri / 快捷指令
 
     func consumeIntentText() {

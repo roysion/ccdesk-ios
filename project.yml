@@ -27,6 +27,8 @@ targets:
     dependencies:
       - target: CCDeskWidgets
         embed: true
+      - target: CCDeskShare
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ccdesk.remote
@@ -53,6 +55,26 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ccdesk.remote.widgets
         PRODUCT_NAME: CCDeskWidgets
         INFOPLIST_FILE: Sources/CCDeskActivity/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+
+  CCDeskShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/CCDeskShare
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ccdesk.remote.share
+        PRODUCT_NAME: CCDeskShare
+        INFOPLIST_FILE: Sources/CCDeskShare/Info.plist
         GENERATE_INFOPLIST_FILE: "NO"
         SKIP_INSTALL: "YES"
         TARGETED_DEVICE_FAMILY: "1,2"
