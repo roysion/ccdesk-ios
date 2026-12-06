@@ -512,9 +512,11 @@ final class SSHClient {
                     }
                 }
                 queue.removeFirst()
-            } else if type == 99 || type == 100 || type == 20 || type == 21 || type >= 80 {
+            } else if type == 93 || type == 95 || type == 96 || type == 97 {
+                // 窗口调整 / EOF / 关闭 / 退出状态：这里用不上，丢掉
                 queue.removeFirst()
             } else {
+                // 其它（91 通道确认、99/100 请求结果、20/21 KEXINIT、NEWKEYS…）留给等待者
                 break
             }
         }
