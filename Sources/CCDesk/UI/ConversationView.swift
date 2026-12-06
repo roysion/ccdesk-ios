@@ -58,7 +58,7 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $showQuota) { NavigationStack { QuotaView() } }
         .sheet(isPresented: $showTerminal) { TerminalView() }
-        .sheet(isPresented: $showFiles) { NavigationStack { FilesView(session: app.files) } }
+        .sheet(isPresented: $showFiles) { NavigationStack { FilesView(session: app.files, lockTarget: true) } }
         .sheet(isPresented: $showStats) {
             if let session { NavigationStack { SessionStatsView(session: session) } }
         }

@@ -6,6 +6,7 @@ import SwiftUI
 struct FilesView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var session: FilesSession
+    var lockTarget = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var target = "server"
@@ -89,15 +90,17 @@ struct FilesView: View {
 
     private var targetPicker: some View {
         VStack(spacing: 8) {
-            Picker("位置", selection: $target) {
-                Text(Phrases.key("common:device.server")).tag("server")
-                ForEach(app.devices.filter { !$0.isServer }) { device in
-                    Text(device.name).tag(device.id)
+            if !lockTarget {
+                Picker("位置", selection: $target) {
+                    Text(Phrases.key("common:device.server")).tag("server")
+                    ForEach(app.devices.filter { !$0.isServer }) { device in
+                        Text(device.name).tag(device.id)
+                    }
                 }
-            }
-            .pickerStyle(.menu)
-            .onChange(of: target) { _, value in
-                app.openFiles(target: value)
+                .pickerStyle(.menu)
+                .onChange(of: target) { _, value in
+                    app.openFiles(target: value)
+                }
             }
 
             HStack(spacing: 8) {

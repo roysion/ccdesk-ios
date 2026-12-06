@@ -173,7 +173,8 @@ final class SSHClient {
             onClose?(error.localizedDescription)
             return
         }
-        if stage == .ready {
+        // 不管处在哪个阶段都取一次：服务端的回包可能在 requestSFTP 返回之前就到了
+        if stage == .ready || stage == .channel {
             for chunk in takeChannelData() { onBytes?(chunk) }
         }
     }

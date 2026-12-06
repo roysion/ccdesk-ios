@@ -33,6 +33,7 @@ final class SFTPClient {
     private var buffer: [UInt8] = []
     private var nextId: UInt32 = 1
     private var pending: [UInt32: CheckedContinuation<(UInt8, ByteReader), Error>] = [:]
+    private var waitingVersion: CheckedContinuation<UInt32, Error>?
     private(set) var ready = false
 
     init(send: @escaping ([UInt8]) -> Void) {
@@ -51,6 +52,14 @@ final class SFTPClient {
             guard let type = body.first else { continue }
             var reader = ByteReader(bytes: body)
             _ = try? reader.byte()
+            if type == 2 {
+                // VERSION：type + uint32 version，没有请求号
+                let version = (try? reader.uint32()) ?? 0
+                Diagnostics.shared.note("SFTP：VERSION \(version)")
+                waitingVersion?.resume(returning: version)
+                waitingVersion = nil
+                continue
+            }
             guard let id = try? reader.uint32() else { continue }
             if let waiter = pending.removeValue(forKey: id) {
                 waiter.resume(returning: (type, reader))
@@ -88,10 +97,29 @@ final class SFTPClient {
     }
 
     func start() async throws {
-        let (type, reader) = try await request(1) { writer in writer.uint32(3) }   // INIT + 版本 3
-        guard type == 2 else { throw SFTPError.protocolError("期望 VERSION") }
-        var copy = reader
-        let version = try copy.uint32()
+        var writer = ByteWriter()
+        writer.uint32(0)
+        writer.byte(1)
+        writer.uint32(3)          // 版本 3
+        var bytes = writer.bytes
+        let length = UInt32(bytes.count - 4)
+        bytes[0] = UInt8((length >> 24) & 0xFF)
+        bytes[1] = UInt8((length >> 16) & 0xFF)
+        bytes[2] = UInt8((length >> 8) & 0xFF)
+        bytes[3] = UInt8(length & 0xFF)
+        send(bytes)
+        Diagnostics.shared.note("SFTP：已发 INIT")
+
+        let version = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UInt32, Error>) in
+            waitingVersion = continuation
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                if let waiter = self.waitingVersion {
+                    self.waitingVersion = nil
+                    waiter.resume(throwing: SFTPError.timeout("等 VERSION 超时"))
+                }
+            }
+        }
         guard version >= 3 else { throw SFTPError.protocolError("服务器版本 \(version) 太低") }
         ready = true
     }

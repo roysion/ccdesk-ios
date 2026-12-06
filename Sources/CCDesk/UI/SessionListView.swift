@@ -108,16 +108,7 @@ struct SessionListView: View {
                 }
                 .accessibilityLabel("命令")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    app.openFiles(target: "server")
-                    showFiles = true
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .accessibilityLabel("文件")
-                .disabled(!app.filesAvailable)
-            }
+
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: onNewSession) {
                     Image(systemName: "square.and.pencil")
